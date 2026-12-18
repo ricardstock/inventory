@@ -5,11 +5,15 @@ export const translations = {
 
     search: "Search by name or SKU...",
     sortProducts: "Sort products",
+    product: "product",
+    products: "products",
 
     from: "From",
     inStock: "in stock",
 
     sizesAvailable: "Available sizes",
+    enlargePhoto: "Enlarge photo",
+    closePhoto: "Close photo",
 
     sneakers: "Sneakers",
     clothing: "Clothing",
@@ -46,11 +50,15 @@ export const translations = {
 
     search: "Pesquisar por nome ou SKU...",
     sortProducts: "Ordenar produtos",
+    product: "produto",
+    products: "produtos",
 
     from: "A partir de",
     inStock: "em stock",
 
     sizesAvailable: "Tamanhos disponíveis",
+    enlargePhoto: "Ampliar fotografia",
+    closePhoto: "Fechar fotografia",
 
     sneakers: "Sneakers",
     clothing: "Vestuário",

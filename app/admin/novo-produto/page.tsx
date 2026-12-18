@@ -2,6 +2,8 @@
 
 import { useState } from "react";
 import { supabase } from "@/lib/supabase";
+import ProductImageField from "@/components/ProductImageField";
+import { saveProductImage, type ImageSelection } from "@/lib/productImage";
 
 type Tamanho = {
   tamanho: string;
@@ -24,8 +26,7 @@ export default function NovoProdutoPage() {
   const [tags, setTags] = useState<string[]>([]);
   const [observacoes, setObservacoes] = useState("");
 
-  const [imagem, setImagem] = useState<File | null>(null);
-  const [previewImagem, setPreviewImagem] = useState("");
+  const [imagem, setImagem] = useState<ImageSelection | null>(null);
 
   const [tamanhos, setTamanhos] = useState<Tamanho[]>([
     { tamanho: "", quantidade: "" },
@@ -107,21 +108,6 @@ export default function NovoProdutoPage() {
     });
   }
 
-  function selecionarImagem(
-    ficheiro: File | null
-  ) {
-    setImagem(ficheiro);
-
-    if (!ficheiro) {
-      setPreviewImagem("");
-      return;
-    }
-
-    const url = URL.createObjectURL(ficheiro);
-
-    setPreviewImagem(url);
-  }
-
   async function guardarProduto() {
     if (guardando) return;
 
@@ -163,49 +149,7 @@ export default function NovoProdutoPage() {
     setGuardando(true);
 
     try {
-      let imageUrl: string | null = null;
-
-      // =========================
-      // UPLOAD DA IMAGEM
-      // =========================
-
-      if (imagem) {
-        const fileExt =
-          imagem.name
-            .split(".")
-            .pop()
-            ?.toLowerCase() || "jpg";
-
-        const fileName =
-          `${Date.now()}-${Math.random()
-            .toString(36)
-            .substring(2, 8)}.${fileExt}`;
-
-        const { error: uploadError } =
-          await supabase.storage
-            .from("product-images")
-            .upload(fileName, imagem, {
-              cacheControl: "3600",
-              upsert: false,
-              contentType: imagem.type,
-            });
-
-        if (uploadError) {
-          console.error(uploadError);
-          alert(
-            `Erro ao carregar imagem: ${uploadError.message}`
-          );
-          setGuardando(false);
-          return;
-        }
-
-        const { data: publicUrlData } =
-          supabase.storage
-            .from("product-images")
-            .getPublicUrl(fileName);
-
-        imageUrl = publicUrlData.publicUrl;
-      }
+      const imagemFinal = await saveProductImage(imagem);
 
       // =========================
       // CRIAR PRODUTO
@@ -216,13 +160,9 @@ export default function NovoProdutoPage() {
         .insert({
           name: nome.trim(),
           sku: sku.trim(),
-price: precoNumero,
-retail_price:
-  precoRetail.trim() === ""
-    ? null
-    : Number(precoRetail),
-image_url: imageUrl,
-
+          price: precoNumero,
+          retail_price: precoRetail.trim() === "" ? null : Number(precoRetail),
+          image_url: imagemFinal,
           category: categoria,
           tags: tags,
           notes:
@@ -290,7 +230,7 @@ image_url: imageUrl,
       console.error(erro);
 
       alert(
-        "Ocorreu um erro inesperado ao criar o produto."
+        erro instanceof Error ? erro.message : "Ocorreu um erro inesperado ao criar o produto."
       );
 
       setGuardando(false);
@@ -325,35 +265,11 @@ image_url: imageUrl,
 
         <div className="bg-white border border-gray-200 rounded-2xl p-6 mt-8">
 
-          {/* IMAGEM */}
-
-          <div className="mb-8">
-            <label className="block text-sm font-semibold mb-2">
-              Imagem do produto
-            </label>
-
-            {previewImagem && (
-              <div className="w-56 h-56 border border-gray-200 rounded-2xl flex items-center justify-center p-4 mb-4">
-                <img
-                  src={previewImagem}
-                  alt="Pré-visualização"
-                  className="w-full h-full object-contain"
-                />
-              </div>
-            )}
-
-            <input
-              type="file"
-              accept="image/*"
-              onChange={(e) =>
-                selecionarImagem(
-                  e.target.files?.[0] ||
-                    null
-                )
-              }
-              className="w-full border border-gray-200 rounded-xl px-4 py-3"
-            />
-          </div>
+          <ProductImageField
+            value={imagem}
+            onChange={setImagem}
+            disabled={guardando}
+          />
 
           {/* NOME */}
 
@@ -673,7 +589,7 @@ image_url: imageUrl,
           <button
             type="button"
             onClick={guardarProduto}
-            disabled={guardando}
+            disabled={guardando || (imagem !== null && imagem.status !== "ready")}
             className="mt-8 w-full bg-black text-white px-5 py-4 rounded-xl font-medium disabled:opacity-50"
           >
             {guardando

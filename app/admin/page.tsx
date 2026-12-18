@@ -1,13 +1,14 @@
 "use client";
 
 import { supabase } from "@/lib/supabase";
+import { stockTotal, type Product } from "@/lib/products";
 import { useEffect, useState } from "react";
 
 export default function AdminPage() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [loggedIn, setLoggedIn] = useState(false);
-  const [produtos, setProdutos] = useState<any[]>([]);
+  const [produtos, setProdutos] = useState<Product[]>([]);
   const [carregando, setCarregando] = useState(true);
   const [aEliminar, setAEliminar] = useState<number | null>(null);
 
@@ -142,7 +143,7 @@ export default function AdminPage() {
     if (aEliminar !== null) return;
 
     const confirmar = window.confirm(
-      "Tens a certeza que queres eliminar este produto?\n\nEsta ação não pode ser anulada."
+      "Eliminar este produto e todos os tamanhos definitivamente?\n\nPara apenas ocultar o produto, cancela e usa «Remover stock» em «Editar»."
     );
 
     if (!confirmar) return;
@@ -308,20 +309,7 @@ export default function AdminPage() {
               ) : (
                 produtos.map((produto) => {
 
-                  const stockTotal = (
-                    produto.product_sizes ||
-                    []
-                  ).reduce(
-                    (
-                      total: number,
-                      tamanho: any
-                    ) =>
-                      total +
-                      Number(
-                        tamanho.quantity || 0
-                      ),
-                    0
-                  );
+                  const stock = stockTotal(produto);
 
                   return (
                     <div
@@ -336,6 +324,7 @@ export default function AdminPage() {
                         {produto.image_url ? (
                           <div className="w-24 h-24 bg-white border border-gray-100 rounded-xl flex items-center justify-center p-2 shrink-0">
                             <img
+                              referrerPolicy="no-referrer"
                               src={
                                 produto.image_url
                               }
@@ -376,10 +365,15 @@ export default function AdminPage() {
                             €
                           </p>
 
-                          <p className="text-sm text-gray-500 mt-1">
-                            {stockTotal}{" "}
-                            em stock
-                          </p>
+                          {stock > 0 ? (
+                            <p className="text-sm text-gray-500 mt-1">
+                              {stock} em stock
+                            </p>
+                          ) : (
+                            <p className="text-sm font-medium text-amber-800 mt-1">
+                              Sem stock · Oculto no catálogo
+                            </p>
+                          )}
 
                           {/* CATEGORIA */}
 

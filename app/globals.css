@@ -37,6 +37,17 @@ img {
   max-width: 100%;
 }
 
+.catalog-photo,
+.catalog-photo img {
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+html:has(dialog.catalog-photo[open]) {
+  overflow: hidden;
+}
+
 ::selection {
   background: #111111;
   color: #ffffff;

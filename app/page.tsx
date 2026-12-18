@@ -1,29 +1,20 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { supabase } from "@/lib/supabase";
+import { stockTotal, type Product } from "@/lib/products";
 import LanguageSwitcher from "@/components/LanguageSwitcher";
+import ProductPhoto from "@/components/ProductPhoto";
 import { translations, Language } from "@/lib/translations";
 
-type ProductSize = {
-  id: number;
-  size: string;
-  quantity: number;
-  sort_order: number;
-};
+function subscribeLanguage(update: () => void) {
+  window.addEventListener("languageChanged", update);
+  return () => window.removeEventListener("languageChanged", update);
+}
 
-type Product = {
-  id: number;
-  name: string;
-  sku: string;
-  price: number;
-retail_price: number | null;
-image_url: string | null;
-  category: string | null;
-  tags: string[] | null;
-  notes: string | null;
-  product_sizes: ProductSize[];
-};
+function getLanguage(): Language {
+  return localStorage.getItem("language") === "pt" ? "pt" : "en";
+}
 
 const TAG_LABELS = {
   en: {
@@ -45,49 +36,8 @@ export default function Home() {
   const [pesquisa, setPesquisa] = useState("");
   const [categoria, setCategoria] = useState("sneakers");
   const [ordenacao, setOrdenacao] = useState("recentes");
-  const [language, setLanguage] = useState<Language>("en");
   const [carregando, setCarregando] = useState(true);
-
-  // =========================
-  // IDIOMA
-  // =========================
-
-  useEffect(() => {
-    const idiomaGuardado =
-      localStorage.getItem("language");
-
-    if (
-      idiomaGuardado === "en" ||
-      idiomaGuardado === "pt"
-    ) {
-      setLanguage(idiomaGuardado);
-    }
-
-    function atualizarIdioma() {
-      const idioma =
-        localStorage.getItem("language");
-
-      if (
-        idioma === "en" ||
-        idioma === "pt"
-      ) {
-        setLanguage(idioma);
-      }
-    }
-
-    window.addEventListener(
-      "languageChanged",
-      atualizarIdioma
-    );
-
-    return () => {
-      window.removeEventListener(
-        "languageChanged",
-        atualizarIdioma
-      );
-    };
-  }, []);
-
+  const language = useSyncExternalStore<Language>(subscribeLanguage, getLanguage, () => "en");
   const t = translations[language];
 
   // =========================
@@ -95,23 +45,30 @@ export default function Home() {
   // =========================
 
   useEffect(() => {
-    async function carregarProdutos() {
-      setCarregando(true);
+    let pedido: AbortController | undefined;
 
+    async function carregarProdutos() {
+      pedido?.abort();
+      pedido = new AbortController();
+      const { signal } = pedido;
+
+      // O inner join também exclui produtos sem nenhum tamanho disponível.
       const { data, error } = await supabase
         .from("products")
         .select(`
-          *,
-          product_sizes (
+          id, name, sku, price, retail_price, image_url, category, tags, notes,
+          product_sizes!inner (
             id,
             size,
             quantity,
             sort_order
           )
         `)
-        .order("created_at", {
-          ascending: false,
-        });
+        .gt("product_sizes.quantity", 0)
+        .order("created_at", { ascending: false })
+        .abortSignal(signal);
+
+      if (signal.aborted) return;
 
       if (error) {
         console.error(
@@ -123,14 +80,17 @@ export default function Home() {
         return;
       }
 
-      setProdutos(
-        (data || []) as Product[]
-      );
+      setProdutos(data);
 
       setCarregando(false);
     }
 
     carregarProdutos();
+    window.addEventListener("focus", carregarProdutos);
+    return () => {
+      pedido?.abort();
+      window.removeEventListener("focus", carregarProdutos);
+    };
   }, []);
 
   // =========================
@@ -176,18 +136,6 @@ export default function Home() {
 }, [produtos, pesquisa, categoria, ordenacao]);
 
   // =========================
-  // STOCK TOTAL
-  // =========================
-
-  function stockTotal(produto: Product) {
-    return (produto.product_sizes || []).reduce(
-      (total, tamanho) =>
-        total + Number(tamanho.quantity || 0),
-      0
-    );
-  }
-
-  // =========================
   // TAG
   // =========================
 
@@ -227,12 +175,12 @@ export default function Home() {
       {/* HEADER */}
 
       <header className="bg-white border-b border-gray-200 sticky top-0 z-30">
-        <div className="max-w-7xl mx-auto px-6 lg:px-8">
+        <div className="max-w-7xl mx-auto px-2 min-[350px]:px-3 min-[400px]:px-6 lg:px-8">
 
-          <div className="h-20 flex items-center justify-between">
+          <div className="min-h-20 flex flex-wrap items-center justify-between gap-2 py-2">
 
             <div>
-              <h1 className="text-xl sm:text-2xl font-black tracking-[0.18em]">
+              <h1 className="text-base min-[375px]:text-xl sm:text-2xl font-black tracking-[0.18em]">
                 {t.inventory}
               </h1>
 
@@ -241,33 +189,35 @@ export default function Home() {
               </p>
             </div>
 
-<div className="flex items-center gap-2">
-
-  <a
-    href="https://wa.me/351934329305"
-    target="_blank"
-    rel="noopener noreferrer"
-    className="hidden sm:flex items-center px-4 py-2 rounded-full border border-gray-200 text-sm font-medium hover:bg-gray-50 transition"
-  >
-    WhatsApp
-  </a>
-
-  <button
-  type="button"
-  onClick={() => {
-    navigator.clipboard.writeText("ricardofilipe");
-  }}
-  title="Click to copy Discord username"
-  className="hidden sm:flex items-center gap-2 px-4 py-2 rounded-full border border-gray-200 text-sm font-medium hover:bg-gray-50 transition"
->
-  <span>Discord</span>
-  <span className="text-gray-400">·</span>
-  <span className="text-gray-600">ricardofilipe</span>
-</button>
-
-  <LanguageSwitcher />
-
-</div>
+            <div className="flex items-center gap-2">
+              <a
+                href="https://wa.me/351934329305"
+                target="_blank"
+                rel="noopener noreferrer"
+                aria-label="WhatsApp"
+                className="flex items-center justify-center rounded-full border border-gray-200 p-2 sm:px-4 text-sm font-medium hover:bg-gray-50 transition"
+              >
+                <svg
+                  aria-hidden="true"
+                  viewBox="0 0 24 24"
+                  className="size-6 text-green-600 sm:hidden"
+                >
+                  <path
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="1.8"
+                    strokeLinejoin="round"
+                    d="M3 21l1.3-4.6a9.3 9.3 0 1 1 3.4 3.3L3 21Z"
+                  />
+                  <path
+                    fill="currentColor"
+                    d="M8.2 6.8h.9c.4 0 .6.2.8.6l1 2.4c.1.3 0 .6-.2.9l-.8.9a8 8 0 0 0 3.7 3.2l.9-1.2c.2-.3.5-.4.9-.2l2.2 1.1c.3.2.4.4.3.8-.2 1.5-1.5 2.4-3 2.2-3.8-.6-8.3-4.9-8.3-8.1 0-1 .6-2 1.6-2.6Z"
+                  />
+                </svg>
+                <span className="hidden sm:inline">WhatsApp</span>
+              </a>
+              <LanguageSwitcher language={language} />
+            </div>
           </div>
 
         </div>
@@ -294,7 +244,7 @@ export default function Home() {
     <select
       value={ordenacao}
       onChange={(e) => setOrdenacao(e.target.value)}
-      className="bg-white border border-gray-200 rounded-2xl px-5 py-4 text-sm outline-none cursor-pointer sm:w-56"
+      className="bg-white border border-gray-200 rounded-2xl px-5 py-4 text-sm outline-none cursor-pointer sm:w-64"
     >
       <option value="recentes">
         {language === "en"
@@ -325,7 +275,7 @@ export default function Home() {
 
   <div className="text-sm text-gray-400">
     {produtosFiltrados.length}{" "}
-    {language === "en" ? "products" : "produtos"}
+    {produtosFiltrados.length === 1 ? t.product : t.products}
   </div>
 
 </div>
@@ -423,25 +373,12 @@ className="bg-white rounded-[28px] overflow-hidden shadow-[0_8px_30px_rgba(0,0,0
 
                     {/* IMAGEM */}
 
-<div className="h-56 bg-[#fafafa] flex items-center justify-center p-5 relative m-3 mb-0 rounded-[22px]">
-                      <img
-                        src={
-                          produto.image_url ||
-                          "/products/air-force-white.png"
-                        }
-                        alt={produto.name}
-                        className="w-full h-full object-contain transition-transform duration-300 hover:scale-[1.04]"
-                      />
-
-                      {produto.category && (
-                        <span className="absolute top-4 left-4 bg-white/90 backdrop-blur border border-gray-200 px-3 py-1.5 rounded-full text-[10px] font-semibold uppercase tracking-wide">
-                          {nomeCategoria(
-                            produto.category
-                          )}
-                        </span>
-                      )}
-
-                    </div>
+                    <ProductPhoto
+                      src={produto.image_url || "/inventory/products/air-force-white.png"}
+                      name={produto.name}
+                      category={nomeCategoria(produto.category)}
+                      language={language}
+                    />
 
                     {/* INFORMAÇÃO */}
 
@@ -551,13 +488,7 @@ className="bg-white rounded-[28px] overflow-hidden shadow-[0_8px_30px_rgba(0,0,0
     {Number(produto.price).toFixed(2)} €
   </span>
 </div>
-                        <span
-                          className={
-                            stock > 0
-  ? "text-xs font-medium bg-gray-100 text-gray-700 px-4 py-2 rounded-full whitespace-nowrap"
-  : "text-xs font-medium bg-red-50 text-red-600 px-4 py-2 rounded-full whitespace-nowrap"
-                          }
-                        >
+                        <span className="text-xs font-medium bg-gray-100 text-gray-700 px-4 py-2 rounded-full whitespace-nowrap">
                           {stock}{" "}
                           {t.inStock}
                         </span>

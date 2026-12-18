@@ -2,6 +2,9 @@
 
 import { useEffect, useState } from "react";
 import { supabase } from "@/lib/supabase";
+import ProductImageField from "@/components/ProductImageField";
+import { saveProductImage, type ImageSelection } from "@/lib/productImage";
+import type { ProductSize } from "@/lib/products";
 
 type Tamanho = {
   id: number | null;
@@ -9,6 +12,13 @@ type Tamanho = {
   quantity: string | number;
   sort_order: number;
 };
+
+function quantidadeGuardada(tamanho: Tamanho) {
+  if (String(tamanho.quantity).trim() === "") {
+    return tamanho.id === null ? 1 : 0;
+  }
+  return Number(tamanho.quantity);
+}
 
 const TAGS_DISPONIVEIS = [
   { value: "ready_to_ship", label: "Ready to Ship" },
@@ -28,9 +38,8 @@ const [precoRetail, setPrecoRetail] = useState("");
   const [tags, setTags] = useState<string[]>([]);
   const [observacoes, setObservacoes] = useState("");
 
-  const [imagemUrl, setImagemUrl] = useState("");
-  const [novaImagem, setNovaImagem] = useState<File | null>(null);
-  const [previewImagem, setPreviewImagem] = useState("");
+  const [imagemUrl, setImagemUrl] = useState<string | null>(null);
+  const [imagem, setImagem] = useState<ImageSelection | null>(null);
 
   const [tamanhos, setTamanhos] = useState<Tamanho[]>([]);
   const [idsOriginais, setIdsOriginais] = useState<number[]>([]);
@@ -39,7 +48,7 @@ const [precoRetail, setPrecoRetail] = useState("");
   const [guardando, setGuardando] = useState(false);
 
   // ==========================================
-  // OBTER ID DA URL
+  // CARREGAR PRODUTO
   // ==========================================
 
   useEffect(() => {
@@ -55,29 +64,16 @@ window.location.href = "/inventory/admin";
       return;
     }
 
-    setId(idUrl);
-  }, []);
-
-  // ==========================================
-  // CARREGAR PRODUTO
-  // ==========================================
-
-  useEffect(() => {
-    if (!id) return;
-
     async function carregarProduto() {
-      setCarregando(true);
-
       const { data, error } = await supabase
         .from("products")
         .select(`
           id,
           name,
           sku,
-          sku,
-price,
-retail_price,
-image_url,
+          price,
+          retail_price,
+          image_url,
           category,
           tags,
           notes,
@@ -88,7 +84,7 @@ image_url,
             sort_order
           )
         `)
-        .eq("id", id)
+        .eq("id", idUrl)
         .single();
 
       if (error || !data) {
@@ -102,6 +98,7 @@ image_url,
         return;
       }
 
+      setId(idUrl);
       setNome(data.name ?? "");
       setSku(data.sku ?? "");
       setPreco(String(data.price ?? ""));
@@ -110,7 +107,7 @@ image_url,
     ? String(data.retail_price)
     : ""
 );
-      setImagemUrl(data.image_url ?? "");
+      setImagemUrl(data.image_url ?? null);
 
       setCategoria(data.category ?? "sneakers");
 
@@ -125,7 +122,7 @@ image_url,
       const lista: Tamanho[] = (
         data.product_sizes ?? []
       )
-        .map((item: any) => ({
+        .map((item: ProductSize) => ({
           id: item.id,
           size: String(item.size ?? ""),
           quantity: item.quantity ?? 0,
@@ -152,28 +149,7 @@ image_url,
     }
 
     carregarProduto();
-  }, [id]);
-
-  // ==========================================
-  // PREVIEW DA NOVA IMAGEM
-  // ==========================================
-
-  useEffect(() => {
-    if (!novaImagem) {
-      setPreviewImagem("");
-      return;
-    }
-
-    const url = URL.createObjectURL(
-      novaImagem
-    );
-
-    setPreviewImagem(url);
-
-    return () => {
-      URL.revokeObjectURL(url);
-    };
-  }, [novaImagem]);
+  }, []);
 
   // ==========================================
   // TAGS
@@ -224,6 +200,12 @@ image_url,
           anteriores.length,
       },
     ]);
+  }
+
+  function removerStock() {
+    setTamanhos((atuais) =>
+      atuais.map((tamanho) => ({ ...tamanho, quantity: 0 }))
+    );
   }
 
   function eliminarTamanho(
@@ -362,74 +344,7 @@ if (quantidadeTexto !== "") {
       // 1. IMAGEM
       // ======================================
 
-      let imagemFinal = imagemUrl;
-
-      if (novaImagem) {
-        if (
-          !novaImagem.type.startsWith(
-            "image/"
-          )
-        ) {
-          alert(
-            "O ficheiro selecionado não é uma imagem."
-          );
-
-          setGuardando(false);
-          return;
-        }
-
-        const extensao =
-          novaImagem.name
-            .split(".")
-            .pop()
-            ?.toLowerCase() ||
-          "jpg";
-
-        const nomeFicheiro =
-          `${id}-${Date.now()}-${Math.random()
-            .toString(36)
-            .substring(2, 8)}.${extensao}`;
-
-        const {
-          error: erroUpload,
-        } = await supabase.storage
-          .from("product-images")
-          .upload(
-            nomeFicheiro,
-            novaImagem,
-            {
-              cacheControl: "3600",
-              upsert: false,
-              contentType:
-                novaImagem.type,
-            }
-          );
-
-        if (erroUpload) {
-          console.error(
-            "Erro no upload:",
-            erroUpload
-          );
-
-          alert(
-            `Erro ao carregar a nova imagem: ${erroUpload.message}`
-          );
-
-          setGuardando(false);
-          return;
-        }
-
-        const {
-          data: urlData,
-        } = supabase.storage
-          .from("product-images")
-          .getPublicUrl(
-            nomeFicheiro
-          );
-
-        imagemFinal =
-          urlData.publicUrl;
-      }
+      const imagemFinal = await saveProductImage(imagem, imagemUrl);
 
       // ======================================
       // 2. ATUALIZAR PRODUTO
@@ -444,11 +359,8 @@ if (quantidadeTexto !== "") {
           name: nome.trim(),
           sku: sku.trim(),
           price: precoNumero,
-retail_price:
-  precoRetail.trim() === ""
-    ? null
-    : Number(precoRetail),
-image_url: imagemFinal,
+          retail_price: precoRetail.trim() === "" ? null : Number(precoRetail),
+          image_url: imagemFinal,
           category: categoria,
           tags: tags,
           notes:
@@ -575,10 +487,7 @@ image_url,
               tamanho.size
             ).trim(),
 
-            quantity:
-  String(tamanho.quantity).trim() === ""
-    ? 1
-    : Number(tamanho.quantity),
+            quantity: quantidadeGuardada(tamanho),
 
             sort_order: index,
           })
@@ -635,10 +544,7 @@ image_url,
                 item.size
               ).trim(),
 
-              quantity:
-  String(item.quantity).trim() === ""
-    ? 1
-    : Number(item.quantity),
+              quantity: quantidadeGuardada(item),
               sort_order:
                 item.posicao,
             })
@@ -685,7 +591,7 @@ image_url,
       );
 
       alert(
-        "Ocorreu um erro inesperado ao guardar."
+        erro instanceof Error ? erro.message : "Ocorreu um erro inesperado ao guardar."
       );
 
       setGuardando(false);
@@ -738,55 +644,12 @@ image_url,
 
         <div className="bg-white border border-gray-200 rounded-2xl p-6 mt-8">
 
-          {/* IMAGEM */}
-
-          <div className="mb-8">
-
-            <label className="block text-sm font-semibold mb-3">
-              Imagem do produto
-            </label>
-
-            {(previewImagem ||
-              imagemUrl) && (
-              <div className="w-56 h-56 border border-gray-200 rounded-2xl flex items-center justify-center p-4 mb-4">
-
-                <img
-                  src={
-                    previewImagem ||
-                    imagemUrl
-                  }
-                  alt={nome}
-                  className="w-full h-full object-contain"
-                />
-
-              </div>
-            )}
-
-            <input
-              type="file"
-              accept="image/*"
-              onChange={(e) =>
-                setNovaImagem(
-                  e.target.files?.[0] ||
-                    null
-                )
-              }
-              className="w-full border border-gray-200 rounded-xl px-4 py-3"
-            />
-
-            {novaImagem && (
-              <p className="text-sm text-gray-500 mt-2">
-                Nova imagem:{" "}
-                {novaImagem.name}
-              </p>
-            )}
-
-            <p className="text-xs text-gray-400 mt-2">
-              Se não escolheres outra imagem,
-              a atual será mantida.
-            </p>
-
-          </div>
+          <ProductImageField
+            currentUrl={imagemUrl}
+            value={imagem}
+            onChange={setImagem}
+            disabled={guardando}
+          />
 
           {/* NOME */}
 
@@ -1004,6 +867,29 @@ image_url,
 
             </div>
 
+            <div className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-xl bg-gray-50 p-4 text-sm">
+              {tamanhos.some((tamanho) => quantidadeGuardada(tamanho) > 0) ? (
+                <>
+                  <p className="text-gray-600">
+                    Só os tamanhos com stock aparecem no catálogo.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={removerStock}
+                    disabled={guardando}
+                    className="rounded-lg border border-gray-200 bg-white px-3 py-2 font-medium hover:border-gray-400"
+                  >
+                    Remover stock
+                  </button>
+                </>
+              ) : (
+                <p className="text-amber-800" role="status">
+                  Ao guardar sem stock, o produto fica oculto no catálogo.
+                  Para voltar a mostrá-lo, repõe o stock de pelo menos um tamanho.
+                </p>
+              )}
+            </div>
+
             <div className="space-y-3">
 
               {tamanhos.map(
@@ -1055,7 +941,7 @@ image_url,
     type="number"
     min="0"
     step="1"
-    placeholder="1 por defeito"
+    placeholder={tamanho.id === null ? "1 por defeito" : "0 (sem stock)"}
     value={
       tamanho.quantity
     }
@@ -1145,7 +1031,7 @@ image_url,
             onClick={
               guardarAlteracoes
             }
-            disabled={guardando}
+            disabled={guardando || (imagem !== null && imagem.status !== "ready")}
             className="w-full bg-black text-white rounded-xl py-4 font-medium mt-8 disabled:opacity-50"
           >
             {guardando

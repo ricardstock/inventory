@@ -1,26 +1,9 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { translations, Language } from "@/lib/translations";
+import type { Language } from "@/lib/translations";
 
-export default function LanguageSwitcher() {
-  const [language, setLanguage] = useState<Language>("en");
-
-  useEffect(() => {
-    const idiomaGuardado =
-      localStorage.getItem("language");
-
-    if (
-      idiomaGuardado === "en" ||
-      idiomaGuardado === "pt"
-    ) {
-      setLanguage(idiomaGuardado);
-    }
-  }, []);
-
+export default function LanguageSwitcher({ language }: { language: Language }) {
   function mudarIdioma(novoIdioma: Language) {
-    setLanguage(novoIdioma);
-
     localStorage.setItem(
       "language",
       novoIdioma
