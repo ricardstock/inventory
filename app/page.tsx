@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { readCatalogUpdate } from "@/lib/catalogUpdate";
+import { readProductPhotos } from "@/lib/productImage";
 import { loadAvailableProducts, stockTotal, type Product } from "@/lib/products";
 import LanguageSwitcher from "@/components/LanguageSwitcher";
 import ProductPhoto from "@/components/ProductPhoto";
@@ -287,8 +288,8 @@ export default function Home() {
             {produtosFiltrados.map(
               (produto) => {
 
-                const stock =
-                  stockTotal(produto);
+                const stock = stockTotal(produto);
+                const photos = readProductPhotos(produto.image_url);
 
                 const tamanhos =
                   [...(produto.product_sizes || [])]
@@ -306,7 +307,9 @@ className="bg-white rounded-[28px] overflow-hidden shadow-[0_8px_30px_rgba(0,0,0
                     {/* IMAGEM */}
 
                     <ProductPhoto
-                      src={produto.image_url || "/inventory/products/air-force-white.png"}
+                      key={produto.image_url}
+                      src={photos.primary || "/inventory/products/air-force-white.png"}
+                      secondarySrc={photos.secondary}
                       name={produto.name}
                       category={categorias.find(({ id }) => id === produto.category)?.nome ?? ""}
                       language={language}

@@ -44,8 +44,23 @@ img {
   user-select: none;
 }
 
+.catalog-photo {
+  touch-action: pan-y pinch-zoom;
+}
+
 html:has(dialog.catalog-photo[open]) {
   overflow: hidden;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .catalog-frame {
+    animation: reveal-photo 180ms ease-out;
+  }
+
+  @keyframes reveal-photo {
+    from { opacity: 0.3; }
+    to { opacity: 1; }
+  }
 }
 
 ::selection {

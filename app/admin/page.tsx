@@ -3,6 +3,7 @@
 import { supabase } from "@/lib/supabase";
 import { recordCatalogUpdate } from "@/lib/catalogUpdate";
 import { stockTotal, type Product } from "@/lib/products";
+import { readProductPhotos } from "@/lib/productImage";
 import { useEffect, useState } from "react";
 
 export default function AdminPage() {
@@ -310,6 +311,7 @@ export default function AdminPage() {
                 produtos.map((produto) => {
 
                   const stock = stockTotal(produto);
+                  const photos = readProductPhotos(produto.image_url);
 
                   return (
                     <div
@@ -321,18 +323,21 @@ export default function AdminPage() {
 
                         {/* IMAGEM */}
 
-                        {produto.image_url ? (
-                          <div className="w-24 h-24 bg-white border border-gray-100 rounded-xl flex items-center justify-center p-2 shrink-0">
+                        {photos.primary ? (
+                          <div className="relative w-24 h-24 bg-white border border-gray-100 rounded-xl flex items-center justify-center p-2 shrink-0">
                             <img
                               referrerPolicy="no-referrer"
-                              src={
-                                produto.image_url
-                              }
+                              src={photos.primary}
                               alt={
                                 produto.name
                               }
                               className="w-full h-full object-contain"
                             />
+                            {photos.secondary && (
+                              <span className="absolute right-1 bottom-1 rounded-full bg-black/75 px-2 py-0.5 text-[10px] text-white">
+                                2 fotos
+                              </span>
+                            )}
                           </div>
                         ) : (
                           <div className="w-24 h-24 bg-gray-100 rounded-xl flex items-center justify-center text-xs text-gray-400 shrink-0">

@@ -17,6 +17,10 @@ export const translations = {
     sizesAvailable: "Available sizes",
     enlargePhoto: "Enlarge photo",
     closePhoto: "Close photo",
+    nextPhoto: "Next photo",
+    previousPhoto: "Previous photo",
+    photo: "Photo",
+    photoUnavailable: "Photo unavailable",
 
     sneakers: "Sneakers",
     clothing: "Clothing",
@@ -65,6 +69,10 @@ export const translations = {
     sizesAvailable: "Tamanhos disponíveis",
     enlargePhoto: "Ampliar fotografia",
     closePhoto: "Fechar fotografia",
+    nextPhoto: "Fotografia seguinte",
+    previousPhoto: "Fotografia anterior",
+    photo: "Fotografia",
+    photoUnavailable: "Fotografia indisponível",
 
     sneakers: "Sneakers",
     clothing: "Vestuário",

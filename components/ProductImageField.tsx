@@ -3,13 +3,14 @@ import { useEffect, useRef } from "react";
 import { isImageLink, type ImageSelection } from "@/lib/productImage";
 
 type Props = {
+  title: string;
   currentUrl?: string | null;
   value: ImageSelection | null;
   onChange: (value: ImageSelection | null) => void;
   disabled: boolean;
 };
 
-export default function ProductImageField({ currentUrl, value, onChange, disabled }: Props) {
+export default function ProductImageField({ title, currentUrl, value, onChange, disabled }: Props) {
   const input = useRef<HTMLInputElement>(null);
   const blobUrl = value?.file ? value.url : null;
   const link = value?.file ? "" : value?.url ?? currentUrl ?? "";
@@ -45,8 +46,8 @@ export default function ProductImageField({ currentUrl, value, onChange, disable
   }
 
   return (
-    <fieldset disabled={disabled} className="mb-8 min-w-0">
-      <legend className="mb-3 text-sm font-semibold">Imagem do produto</legend>
+    <fieldset disabled={disabled} className="min-w-0">
+      <legend className="mb-3 text-sm font-semibold">{title}</legend>
       <div className="flex flex-col gap-4 sm:flex-row sm:items-center">
         <div className="min-w-0 flex-1">
           <label className="block text-sm text-gray-600">
@@ -56,7 +57,7 @@ export default function ProductImageField({ currentUrl, value, onChange, disable
               type="file"
               accept="image/*"
               onChange={(event) => chooseFile(event.target.files?.[0] ?? null)}
-              className="mt-1.5 block w-full rounded-xl border border-gray-200 p-2 text-sm file:mr-3 file:cursor-pointer file:rounded-lg file:bg-gray-100 file:px-3 file:py-2 file:text-black"
+              className="mt-1.5 block w-full rounded-xl border border-gray-200 bg-white p-2 text-sm file:mr-3 file:cursor-pointer file:rounded-lg file:bg-gray-100 file:px-3 file:py-2 file:text-black"
             />
           </label>
           <div className="my-2 flex items-center gap-3 text-xs text-gray-400" aria-hidden="true">
@@ -72,16 +73,16 @@ export default function ProductImageField({ currentUrl, value, onChange, disable
               value={link}
               onChange={(event) => changeLink(event.target.value)}
               aria-invalid={value?.status === "error" && !value.file}
-              className="mt-1.5 block w-full rounded-xl border border-gray-200 px-4 py-3 text-black outline-none focus:border-black"
+              className="mt-1.5 block w-full rounded-xl border border-gray-200 bg-white px-4 py-3 text-black outline-none focus:border-black"
             />
           </label>
         </div>
         {preview && value?.status !== "error" && (
-          <div className="relative size-44 max-w-full shrink-0 self-center overflow-hidden rounded-xl border border-gray-200">
+          <div className="relative size-44 max-w-full shrink-0 self-center overflow-hidden rounded-xl border border-gray-200 bg-white">
             <Image
               key={preview}
               src={preview}
-              alt="Pré-visualização da imagem do produto"
+              alt={`Pré-visualização · ${title}`}
               fill
               unoptimized
               loading="eager"

@@ -3,8 +3,8 @@
 import { useState } from "react";
 import { supabase } from "@/lib/supabase";
 import { recordCatalogUpdate } from "@/lib/catalogUpdate";
-import ProductImageField from "@/components/ProductImageField";
-import { saveProductImage, type ImageSelection } from "@/lib/productImage";
+import ProductImageFields from "@/components/ProductImageFields";
+import { emptyPhotos, photosReady, saveProductPhotos } from "@/lib/productImage";
 
 type Tamanho = {
   tamanho: string;
@@ -27,7 +27,7 @@ export default function NovoProdutoPage() {
   const [tags, setTags] = useState<string[]>([]);
   const [observacoes, setObservacoes] = useState("");
 
-  const [imagem, setImagem] = useState<ImageSelection | null>(null);
+  const [imagens, setImagens] = useState(emptyPhotos);
 
   const [tamanhos, setTamanhos] = useState<Tamanho[]>([
     { tamanho: "", quantidade: "" },
@@ -150,7 +150,7 @@ export default function NovoProdutoPage() {
     setGuardando(true);
 
     try {
-      const imagemFinal = await saveProductImage(imagem);
+      const imagemFinal = await saveProductPhotos(imagens);
 
       // =========================
       // CRIAR PRODUTO
@@ -267,9 +267,9 @@ export default function NovoProdutoPage() {
 
         <div className="bg-white border border-gray-200 rounded-2xl p-6 mt-8">
 
-          <ProductImageField
-            value={imagem}
-            onChange={setImagem}
+          <ProductImageFields
+            value={imagens}
+            onChange={setImagens}
             disabled={guardando}
           />
 
@@ -591,7 +591,7 @@ export default function NovoProdutoPage() {
           <button
             type="button"
             onClick={guardarProduto}
-            disabled={guardando || (imagem !== null && imagem.status !== "ready")}
+            disabled={guardando || !photosReady(imagens)}
             className="mt-8 w-full bg-black text-white px-5 py-4 rounded-xl font-medium disabled:opacity-50"
           >
             {guardando

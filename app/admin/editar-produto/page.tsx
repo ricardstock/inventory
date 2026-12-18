@@ -3,8 +3,8 @@
 import { useEffect, useState } from "react";
 import { supabase } from "@/lib/supabase";
 import { recordCatalogUpdate } from "@/lib/catalogUpdate";
-import ProductImageField from "@/components/ProductImageField";
-import { saveProductImage, type ImageSelection } from "@/lib/productImage";
+import ProductImageFields from "@/components/ProductImageFields";
+import { emptyPhotos, photosReady, saveProductPhotos } from "@/lib/productImage";
 import type { ProductSize } from "@/lib/products";
 
 type Tamanho = {
@@ -40,7 +40,7 @@ const [precoRetail, setPrecoRetail] = useState("");
   const [observacoes, setObservacoes] = useState("");
 
   const [imagemUrl, setImagemUrl] = useState<string | null>(null);
-  const [imagem, setImagem] = useState<ImageSelection | null>(null);
+  const [imagens, setImagens] = useState(emptyPhotos);
 
   const [tamanhos, setTamanhos] = useState<Tamanho[]>([]);
   const [idsOriginais, setIdsOriginais] = useState<number[]>([]);
@@ -345,7 +345,7 @@ if (quantidadeTexto !== "") {
       // 1. IMAGEM
       // ======================================
 
-      const imagemFinal = await saveProductImage(imagem, imagemUrl);
+      const imagemFinal = await saveProductPhotos(imagens, imagemUrl);
 
       // ======================================
       // 2. ATUALIZAR PRODUTO
@@ -644,10 +644,10 @@ image_url,
 
         <div className="bg-white border border-gray-200 rounded-2xl p-6 mt-8">
 
-          <ProductImageField
+          <ProductImageFields
             currentUrl={imagemUrl}
-            value={imagem}
-            onChange={setImagem}
+            value={imagens}
+            onChange={setImagens}
             disabled={guardando}
           />
 
@@ -1031,7 +1031,7 @@ image_url,
             onClick={
               guardarAlteracoes
             }
-            disabled={guardando || (imagem !== null && imagem.status !== "ready")}
+            disabled={guardando || !photosReady(imagens, imagemUrl)}
             className="w-full bg-black text-white rounded-xl py-4 font-medium mt-8 disabled:opacity-50"
           >
             {guardando
