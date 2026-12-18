@@ -349,38 +349,24 @@ className="bg-white rounded-[28px] overflow-hidden shadow-[0_8px_30px_rgba(0,0,0
 
                       {/* TAMANHOS */}
 
-                      {tamanhos.length >
-                        0 && (
-                        <div className="mt-4">
-
-                          <p className="text-xs text-gray-400 mb-3">
-                            {t.sizesAvailable}
-                          </p>
-
-                          <div className="flex flex-wrap gap-2">
-
-                            {tamanhos.map(
-                              (tamanho) => (
-                                <span
-                                  key={
-                                    tamanho.id
-                                  }
-                                  className="bg-gray-50 border border-gray-200 rounded-full px-4 py-2 text-sm font-medium"
-                                >
-                                  {tamanho.size}
-
-
-{Number(tamanho.quantity) > 1 && (
-  <b className="ml-1">
-    ×{tamanho.quantity}
-  </b>
-)}
-                                </span>
-                              )
-                            )}
-
+                      {tamanhos.length > 0 && (
+                        <div className="my-2.5 flex items-start gap-2.5">
+                          <span className="shrink-0 text-xs leading-7 text-gray-500">
+                            {t.sizes}
+                          </span>
+                          <div className="flex min-w-0 flex-wrap gap-1.5">
+                            {tamanhos.map((tamanho) => (
+                              <span
+                                key={tamanho.id}
+                                className="min-w-8 max-w-full rounded-full border border-gray-200 bg-gray-50 px-2.5 py-1 text-center text-[13px] leading-[18px] font-medium wrap-anywhere"
+                              >
+                                {tamanho.size}
+                                {Number(tamanho.quantity) > 1 && (
+                                  <b className="ml-1">×{tamanho.quantity}</b>
+                                )}
+                              </span>
+                            ))}
                           </div>
-
                         </div>
                       )}
 
@@ -403,26 +389,18 @@ className="bg-white rounded-[28px] overflow-hidden shadow-[0_8px_30px_rgba(0,0,0
 
                       {/* PREÇO / STOCK */}
 
-<div className="flex justify-between items-center mt-auto pt-4 border-t border-gray-100">
-                         <div className="flex items-baseline gap-3 flex-wrap">
-  {produto.retail_price != null &&
-    Number(produto.retail_price) > Number(produto.price) && (
-      <span className="text-sm text-gray-400 line-through">
-        {Number(produto.retail_price).toFixed(2)} €
-      </span>
-    )}
-
-  <span
-    className={
-      produto.retail_price != null &&
-      Number(produto.retail_price) > Number(produto.price)
-        ? "text-2xl font-bold text-green-700"
-        : "text-2xl font-bold text-black"
-    }
-  >
-    {Number(produto.price).toFixed(2)} €
-  </span>
-</div>
+                      <div className="flex justify-between items-center mt-auto pt-4 border-t border-gray-100">
+                        <div className="flex items-baseline gap-3 flex-wrap">
+                          {produto.retail_price != null &&
+                            Number(produto.retail_price) > Number(produto.price) && (
+                              <span className="text-sm text-gray-400 line-through">
+                                {Number(produto.retail_price).toFixed(2)} €
+                              </span>
+                            )}
+                          <span className="text-2xl font-bold text-green-700">
+                            {Number(produto.price).toFixed(2)} €
+                          </span>
+                        </div>
                         <span className="text-xs font-medium bg-gray-100 text-gray-700 px-4 py-2 rounded-full whitespace-nowrap">
                           {stock}{" "}
                           {t.inStock}

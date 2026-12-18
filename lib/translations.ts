@@ -14,7 +14,7 @@ export const translations = {
     from: "From",
     inStock: "in stock",
 
-    sizesAvailable: "Available sizes",
+    sizes: "Sizes",
     enlargePhoto: "Enlarge photo",
     closePhoto: "Close photo",
     nextPhoto: "Next photo",
@@ -66,7 +66,7 @@ export const translations = {
     from: "A partir de",
     inStock: "em stock",
 
-    sizesAvailable: "Tamanhos disponíveis",
+    sizes: "Tamanhos",
     enlargePhoto: "Ampliar fotografia",
     closePhoto: "Fechar fotografia",
     nextPhoto: "Fotografia seguinte",
