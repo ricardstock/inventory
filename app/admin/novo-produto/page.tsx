@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { supabase } from "@/lib/supabase";
+import { recordCatalogUpdate } from "@/lib/catalogUpdate";
 import ProductImageField from "@/components/ProductImageField";
 import { saveProductImage, type ImageSelection } from "@/lib/productImage";
 
@@ -223,6 +224,7 @@ export default function NovoProdutoPage() {
         }
       }
 
+      await recordCatalogUpdate();
       alert("Produto criado com sucesso!");
 
       window.location.href = "/inventory/admin/";

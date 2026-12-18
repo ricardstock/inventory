@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { supabase } from "@/lib/supabase";
+import { recordCatalogUpdate } from "@/lib/catalogUpdate";
 import ProductImageField from "@/components/ProductImageField";
 import { saveProductImage, type ImageSelection } from "@/lib/productImage";
 import type { ProductSize } from "@/lib/products";
@@ -577,9 +578,8 @@ image_url,
       // SUCESSO
       // ======================================
 
-      alert(
-        "Produto atualizado com sucesso!"
-      );
+      await recordCatalogUpdate();
+      alert("Produto atualizado com sucesso!");
 
       window.location.href =
         "/inventory/admin/";

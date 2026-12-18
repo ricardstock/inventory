@@ -1,8 +1,8 @@
 "use client";
 
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
-import { supabase } from "@/lib/supabase";
-import { stockTotal, type Product } from "@/lib/products";
+import { readCatalogUpdate } from "@/lib/catalogUpdate";
+import { loadAvailableProducts, stockTotal, type Product } from "@/lib/products";
 import LanguageSwitcher from "@/components/LanguageSwitcher";
 import ProductPhoto from "@/components/ProductPhoto";
 import { translations, Language } from "@/lib/translations";
@@ -34,8 +34,9 @@ const TAG_LABELS = {
 export default function Home() {
   const [produtos, setProdutos] = useState<Product[]>([]);
   const [pesquisa, setPesquisa] = useState("");
-  const [categoria, setCategoria] = useState("sneakers");
+  const [categoria, setCategoria] = useState("all");
   const [ordenacao, setOrdenacao] = useState("recentes");
+  const [ultimaAtualizacao, setUltimaAtualizacao] = useState(0);
   const [carregando, setCarregando] = useState(true);
   const language = useSyncExternalStore<Language>(subscribeLanguage, getLanguage, () => "en");
   const t = translations[language];
@@ -52,37 +53,25 @@ export default function Home() {
       pedido = new AbortController();
       const { signal } = pedido;
 
-      // O inner join também exclui produtos sem nenhum tamanho disponível.
-      const { data, error } = await supabase
-        .from("products")
-        .select(`
-          id, name, sku, price, retail_price, image_url, category, tags, notes,
-          product_sizes!inner (
-            id,
-            size,
-            quantity,
-            sort_order
-          )
-        `)
-        .gt("product_sizes.quantity", 0)
-        .order("created_at", { ascending: false })
-        .abortSignal(signal);
+      const publicacao = Date.parse(process.env.NEXT_PUBLIC_SITE_BUILT_AT!) || 0;
+      readCatalogUpdate(signal).then((edicao) => {
+        if (signal.aborted) return;
+        setUltimaAtualizacao((anterior) => Math.max(anterior, publicacao, edicao ?? 0));
+      });
 
-      if (signal.aborted) return;
+      try {
+        const artigos = await loadAvailableProducts(signal);
+        if (signal.aborted) return;
 
-      if (error) {
-        console.error(
-          "Erro ao carregar produtos:",
-          error
-        );
-
-        setCarregando(false);
-        return;
+        setProdutos(artigos);
+        const artigoMaisNovo = Date.parse(artigos[0]?.created_at) || 0;
+        setUltimaAtualizacao((anterior) => Math.max(anterior, publicacao, artigoMaisNovo));
+      } catch (error) {
+        if (signal.aborted) return;
+        console.error("Erro ao carregar produtos:", error);
+      } finally {
+        if (!signal.aborted) setCarregando(false);
       }
-
-      setProdutos(data);
-
-      setCarregando(false);
     }
 
     carregarProdutos();
@@ -98,42 +87,24 @@ export default function Home() {
   // =========================
 
   const produtosFiltrados = useMemo(() => {
-  const pesquisaNormalizada =
-    pesquisa.trim().toLowerCase();
+    const termo = pesquisa.trim().toLowerCase();
+    const lista = produtos.filter((produto) => {
+      const correspondeCategoria =
+        categoria === "all" || produto.category === categoria;
+      const correspondePesquisa =
+        !termo ||
+        produto.name.toLowerCase().includes(termo) ||
+        produto.sku.toLowerCase().includes(termo);
 
-  const lista = produtos.filter((produto) => {
-    const correspondeCategoria =
-      categoria === "all" ||
-      produto.category === categoria;
+      return correspondeCategoria && correspondePesquisa;
+    });
 
-    const correspondePesquisa =
-      !pesquisaNormalizada ||
-      produto.name
-        .toLowerCase()
-        .includes(pesquisaNormalizada) ||
-      produto.sku
-        .toLowerCase()
-        .includes(pesquisaNormalizada);
-
-    return correspondeCategoria && correspondePesquisa;
-  });
-
-  return [...lista].sort((a, b) => {
-    if (ordenacao === "preco-menor") {
-      return Number(a.price) - Number(b.price);
-    }
-
-    if (ordenacao === "preco-maior") {
-      return Number(b.price) - Number(a.price);
-    }
-
-    if (ordenacao === "antigos") {
-      return a.id - b.id;
-    }
-
-    return b.id - a.id;
-  });
-}, [produtos, pesquisa, categoria, ordenacao]);
+    // A consulta já vem ordenada por data de criação, do mais recente ao mais antigo.
+    if (ordenacao === "antigos") return lista.reverse();
+    if (ordenacao === "preco-menor") return lista.sort((a, b) => a.price - b.price);
+    if (ordenacao === "preco-maior") return lista.sort((a, b) => b.price - a.price);
+    return lista;
+  }, [produtos, pesquisa, categoria, ordenacao]);
 
   // =========================
   // TAG
@@ -151,23 +122,14 @@ export default function Home() {
   // CATEGORIA
   // =========================
 
-  function nomeCategoria(
-    categoriaProduto: string | null
-  ) {
-    if (categoriaProduto === "sneakers") {
-      return t.sneakers;
-    }
+  const categorias = [
+    { id: "all", nome: t.all },
+    { id: "sneakers", nome: t.sneakers },
+    { id: "vestuario", nome: t.clothing },
+    { id: "acessorios", nome: t.accessories },
+  ];
 
-    if (categoriaProduto === "vestuario") {
-      return t.clothing;
-    }
-
-    if (categoriaProduto === "acessorios") {
-      return t.accessories;
-    }
-
-    return "";
-  }
+  const dataAtualizacao = ultimaAtualizacao ? new Date(ultimaAtualizacao) : null;
 
   return (
     <main className="min-h-screen bg-[#f6f6f6] text-black">
@@ -225,115 +187,85 @@ export default function Home() {
 
       {/* CONTEÚDO */}
 
-      <section className="max-w-7xl mx-auto px-6 lg:px-8 py-8">
+      <section className="max-w-7xl mx-auto px-6 lg:px-8 pt-6 pb-8">
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-x-4 gap-y-2 text-xs text-gray-500 sm:text-sm">
+          {dataAtualizacao && (
+            <p className="flex items-center gap-2">
+              <svg
+                aria-hidden="true"
+                viewBox="0 0 24 24"
+                className="size-4 shrink-0"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.8"
+                strokeLinecap="round"
+              >
+                <circle cx="12" cy="12" r="9" />
+                <path d="M12 7v5l3 2" />
+              </svg>
+              <span>{t.lastUpdated}</span>
+              <time
+                dateTime={dataAtualizacao.toISOString()}
+                title={t.lisbonTime}
+                className="font-medium tabular-nums text-gray-800"
+              >
+                {dataAtualizacao.toLocaleString(language === "pt" ? "pt-PT" : "en-GB", {
+                  timeZone: "Europe/Lisbon",
+                  dateStyle: "medium",
+                  timeStyle: "short",
+                })}
+              </time>
+            </p>
+          )}
+          <span className="ml-auto">
+            {produtosFiltrados.length}{" "}
+            {produtosFiltrados.length === 1 ? t.product : t.products}
+          </span>
+        </div>
 
-        {/* PESQUISA + ORDENAÇÃO */}
+        <div className="flex flex-col gap-3 sm:flex-row">
+          <input
+            type="text"
+            value={pesquisa}
+            onChange={(e) => setPesquisa(e.target.value)}
+            aria-label={t.search}
+            placeholder={t.search}
+            className="min-w-0 flex-1 bg-white border border-gray-200 rounded-2xl px-5 py-4 outline-none focus:border-black transition"
+          />
+          <select
+            value={ordenacao}
+            onChange={(e) => setOrdenacao(e.target.value)}
+            aria-label={t.sortProducts}
+            className="bg-white border border-gray-200 rounded-2xl px-5 py-4 text-sm outline-none cursor-pointer sm:w-64"
+          >
+            <option value="recentes">
+              {language === "en" ? "Newest → Oldest" : "Mais recente → Mais antigo"}
+            </option>
+            <option value="antigos">
+              {language === "en" ? "Oldest → Newest" : "Mais antigo → Mais recente"}
+            </option>
+            <option value="preco-menor">
+              {language === "en" ? "Price: Low → High" : "Preço: Menor → Maior"}
+            </option>
+            <option value="preco-maior">
+              {language === "en" ? "Price: High → Low" : "Preço: Maior → Menor"}
+            </option>
+          </select>
+        </div>
 
-<div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-
-  <div className="flex flex-col sm:flex-row gap-3 w-full lg:max-w-3xl">
-
-    <input
-      type="text"
-      value={pesquisa}
-      onChange={(e) => setPesquisa(e.target.value)}
-      placeholder={t.search}
-      className="flex-1 bg-white border border-gray-200 rounded-2xl px-5 py-4 outline-none focus:border-black transition"
-    />
-
-    <select
-      value={ordenacao}
-      onChange={(e) => setOrdenacao(e.target.value)}
-      className="bg-white border border-gray-200 rounded-2xl px-5 py-4 text-sm outline-none cursor-pointer sm:w-64"
-    >
-      <option value="recentes">
-        {language === "en"
-          ? "Newest → Oldest"
-          : "Mais recente → Mais antigo"}
-      </option>
-
-      <option value="antigos">
-        {language === "en"
-          ? "Oldest → Newest"
-          : "Mais antigo → Mais recente"}
-      </option>
-
-      <option value="preco-menor">
-        {language === "en"
-          ? "Price: Low → High"
-          : "Preço: Menor → Maior"}
-      </option>
-
-      <option value="preco-maior">
-        {language === "en"
-          ? "Price: High → Low"
-          : "Preço: Maior → Menor"}
-      </option>
-    </select>
-
-  </div>
-
-  <div className="text-sm text-gray-400">
-    {produtosFiltrados.length}{" "}
-    {produtosFiltrados.length === 1 ? t.product : t.products}
-  </div>
-
-</div>
-
-        {/* CATEGORIAS */}
-
-<div className="flex flex-wrap gap-2 mt-6">
-
-  <button
-    type="button"
-    onClick={() => setCategoria("sneakers")}
-    className={
-      categoria === "sneakers"
-        ? "bg-black text-white px-5 py-2.5 rounded-full text-sm font-medium"
-        : "bg-white border border-gray-200 px-5 py-2.5 rounded-full text-sm font-medium text-gray-600 hover:border-gray-400"
-    }
-  >
-    {t.sneakers}
-  </button>
-
-  <button
-    type="button"
-    onClick={() => setCategoria("vestuario")}
-    className={
-      categoria === "vestuario"
-        ? "bg-black text-white px-5 py-2.5 rounded-full text-sm font-medium"
-        : "bg-white border border-gray-200 px-5 py-2.5 rounded-full text-sm font-medium text-gray-600 hover:border-gray-400"
-    }
-  >
-    {t.clothing}
-  </button>
-
-  <button
-    type="button"
-    onClick={() => setCategoria("acessorios")}
-    className={
-      categoria === "acessorios"
-        ? "bg-black text-white px-5 py-2.5 rounded-full text-sm font-medium"
-        : "bg-white border border-gray-200 px-5 py-2.5 rounded-full text-sm font-medium text-gray-600 hover:border-gray-400"
-    }
-  >
-    {t.accessories}
-  </button>
-
-  <button
-    type="button"
-    onClick={() => setCategoria("all")}
-    className={
-      categoria === "all"
-        ? "bg-black text-white px-5 py-2.5 rounded-full text-sm font-medium"
-        : "bg-white border border-gray-200 px-5 py-2.5 rounded-full text-sm font-medium text-gray-600 hover:border-gray-400"
-    }
-  >
-    {language === "en" ? "All" : "Todos"}
-  </button>
-
-</div>
-
+        <div className="mt-6 grid grid-cols-2 gap-2 sm:flex sm:flex-wrap">
+          {categorias.map(({ id, nome }) => (
+            <button
+              key={id}
+              type="button"
+              onClick={() => setCategoria(id)}
+              aria-pressed={categoria === id}
+              className="rounded-full border border-gray-200 bg-white px-3 py-2.5 text-sm font-medium text-gray-600 hover:border-gray-400 aria-pressed:border-black aria-pressed:bg-black aria-pressed:text-white sm:px-5"
+            >
+              {nome}
+            </button>
+          ))}
+        </div>
       </section>
 
       {/* PRODUTOS */}
@@ -376,7 +308,7 @@ className="bg-white rounded-[28px] overflow-hidden shadow-[0_8px_30px_rgba(0,0,0
                     <ProductPhoto
                       src={produto.image_url || "/inventory/products/air-force-white.png"}
                       name={produto.name}
-                      category={nomeCategoria(produto.category)}
+                      category={categorias.find(({ id }) => id === produto.category)?.nome ?? ""}
                       language={language}
                     />
 

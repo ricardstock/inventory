@@ -1,6 +1,7 @@
 "use client";
 
 import { supabase } from "@/lib/supabase";
+import { recordCatalogUpdate } from "@/lib/catalogUpdate";
 import { stockTotal, type Product } from "@/lib/products";
 import { useEffect, useState } from "react";
 
@@ -213,9 +214,8 @@ export default function AdminPage() {
           )
       );
 
-      alert(
-        "Produto eliminado com sucesso!"
-      );
+      await recordCatalogUpdate();
+      alert("Produto eliminado com sucesso!");
     } catch (erro) {
       console.error(
         "Erro inesperado:",

@@ -2,6 +2,9 @@ export const translations = {
   en: {
     inventory: "INVENTORY",
     stockCatalog: "STOCK CATALOG",
+    lastUpdated: "Last updated",
+    lisbonTime: "Lisbon time",
+    all: "All",
 
     search: "Search by name or SKU...",
     sortProducts: "Sort products",
@@ -47,6 +50,9 @@ export const translations = {
   pt: {
     inventory: "INVENTÁRIO",
     stockCatalog: "CATÁLOGO DE STOCK",
+    lastUpdated: "Última atualização",
+    lisbonTime: "Hora de Lisboa",
+    all: "Todos",
 
     search: "Pesquisar por nome ou SKU...",
     sortProducts: "Ordenar produtos",
