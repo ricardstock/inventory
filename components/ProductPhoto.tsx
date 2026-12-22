@@ -6,7 +6,7 @@ type ProductPhotoProps = {
   src: string;
   secondarySrc: string | null;
   name: string;
-  category: string;
+  eager: boolean;
   language: Language;
 };
 
@@ -20,15 +20,16 @@ const photoHandlers = {
   onCopy: preventDefault,
 };
 
-export default function ProductPhoto({ src, secondarySrc, name, category, language }: ProductPhotoProps) {
+export default function ProductPhoto({ src, secondarySrc, name, eager, language }: ProductPhotoProps) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [active, setActive] = useState(0);
   const [open, setOpen] = useState(false);
   const [failed, setFailed] = useState<string[]>([]);
   const t = translations[language];
-  const photos = secondarySrc && secondarySrc !== src ? [src, secondarySrc] : [src];
+  const photos = (secondarySrc && secondarySrc !== src ? [src, secondarySrc] : [src])
+    .filter((url) => !failed.includes(url));
   const multiple = photos.length > 1;
-  const current = photos[active];
+  const current = photos[active] ?? photos[0];
 
   function navigate(event: KeyboardEvent<HTMLElement>) {
     if (!multiple || event.altKey || event.ctrlKey || event.metaKey) return;
@@ -85,8 +86,11 @@ export default function ProductPhoto({ src, secondarySrc, name, category, langua
     );
   }
 
-  const photo = failed.includes(current) ? (
-    <span className="absolute inset-0 grid place-items-center text-sm text-gray-500" role="status">
+  const photo = !current ? (
+    <span className="absolute inset-0 flex flex-col items-center justify-center gap-2 text-sm text-zinc-500" role="status">
+      <svg aria-hidden="true" className="size-8 text-zinc-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
+        <path d="M3 3l18 18M3 7v12a2 2 0 0 0 2 2h12M7 3h12a2 2 0 0 1 2 2v12M3 17l5-5 3 3m4-4 1-1 5 5" />
+      </svg>
       {t.photoUnavailable}
     </span>
   ) : (
@@ -96,6 +100,7 @@ export default function ProductPhoto({ src, secondarySrc, name, category, langua
       alt={multiple ? `${name} · ${t.photo} ${active + 1}` : name}
       fill
       unoptimized
+      loading={eager ? "eager" : "lazy"}
       referrerPolicy="no-referrer"
       draggable={false}
       onError={() => setFailed((urls) => urls.includes(current) ? urls : [...urls, current])}
@@ -106,7 +111,7 @@ export default function ProductPhoto({ src, secondarySrc, name, category, langua
   return (
     <>
       <div
-        className="catalog-photo relative m-3 mb-0 h-56 overflow-hidden rounded-[22px] bg-[#fafafa]"
+        className="catalog-photo relative isolate aspect-[6/5] max-h-96 w-full shrink-0 overflow-hidden bg-[#f8f8f8]"
         onKeyDown={navigate}
         {...photoHandlers}
       >
@@ -114,22 +119,18 @@ export default function ProductPhoto({ src, secondarySrc, name, category, langua
           type="button"
           aria-label={`${t.enlargePhoto} · ${name}`}
           aria-haspopup="dialog"
+          disabled={!current}
           onClick={() => {
             setOpen(true);
             dialog.current?.showModal();
           }}
           ref={multiple ? swipeRef : undefined}
-          className="group relative h-full w-full cursor-zoom-in rounded-[22px] p-5 focus-visible:outline-offset-[-3px]"
+          className="group relative block h-full w-full cursor-zoom-in p-[4%] focus-visible:outline-offset-[-3px] disabled:cursor-default"
         >
-          <span className="relative block h-full w-full transition-transform duration-300 motion-safe:group-hover:scale-[1.04]">
+          <span className="relative block h-full w-full mix-blend-multiply transition-transform duration-300 motion-safe:group-hover:scale-[1.035]">
             {photo}
           </span>
-          {category && (
-            <span className="absolute top-4 left-4 rounded-full border border-gray-200 bg-white/90 px-3 py-1.5 text-[10px] font-semibold tracking-wide uppercase backdrop-blur">
-              {category}
-            </span>
-          )}
-          <span className="absolute right-4 bottom-4 rounded-full border border-gray-200 bg-white/90 p-2 text-gray-600">
+          <span className="absolute top-3 right-3 rounded-full border border-black/5 bg-white/95 p-2.5 text-zinc-600 shadow-xs transition-colors group-hover:text-black group-disabled:hidden">
             <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
               <circle cx="10" cy="10" r="7" />
               <path d="m15 15 6 6M7 10h6M10 7v6" />
@@ -196,17 +197,15 @@ export default function ProductPhoto({ src, secondarySrc, name, category, langua
                       onClick={() => setActive(index)}
                       className="relative size-16 overflow-hidden rounded-xl border border-gray-200 transition hover:border-gray-400 aria-pressed:border-black aria-pressed:ring-1 aria-pressed:ring-black sm:size-20"
                     >
-                      {failed.includes(url) ? index + 1 : (
-                        <Image
-                          src={url}
-                          alt=""
-                          fill
-                          unoptimized
-                          draggable={false}
-                          referrerPolicy="no-referrer"
-                          className="pointer-events-none object-contain p-1.5"
-                        />
-                      )}
+                      <Image
+                        src={url}
+                        alt=""
+                        fill
+                        unoptimized
+                        draggable={false}
+                        referrerPolicy="no-referrer"
+                        className="pointer-events-none object-contain p-1.5"
+                      />
                     </button>
                   ))}
                   {arrow(1, true)}

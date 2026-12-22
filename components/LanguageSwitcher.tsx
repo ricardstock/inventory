@@ -15,15 +15,16 @@ export default function LanguageSwitcher({ language }: { language: Language }) {
   }
 
   return (
-    <div className="flex items-center gap-1 bg-gray-100 rounded-full p-1">
+    <div className="flex items-center gap-1 rounded-full bg-zinc-100 p-1">
 
       <button
         type="button"
         onClick={() => mudarIdioma("en")}
-        className={`px-3 py-1.5 rounded-full text-xs font-semibold transition ${
+        aria-pressed={language === "en"}
+        className={`h-8 rounded-full px-3 text-xs! font-semibold! transition ${
           language === "en"
             ? "bg-white text-black shadow-sm"
-            : "text-gray-400 hover:text-black"
+            : "text-zinc-500 hover:text-black"
         }`}
       >
         EN
@@ -32,10 +33,11 @@ export default function LanguageSwitcher({ language }: { language: Language }) {
       <button
         type="button"
         onClick={() => mudarIdioma("pt")}
-        className={`px-3 py-1.5 rounded-full text-xs font-semibold transition ${
+        aria-pressed={language === "pt"}
+        className={`h-8 rounded-full px-3 text-xs! font-semibold! transition ${
           language === "pt"
             ? "bg-white text-black shadow-sm"
-            : "text-gray-400 hover:text-black"
+            : "text-zinc-500 hover:text-black"
         }`}
       >
         PT
