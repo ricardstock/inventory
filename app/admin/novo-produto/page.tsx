@@ -2,21 +2,17 @@
 
 import { useState } from "react";
 import { supabase } from "@/lib/supabase";
+import { adminUrl, voltarAoPainel } from "@/lib/adminNavigation";
 import { recordCatalogUpdate } from "@/lib/catalogUpdate";
 import ProductImageFields from "@/components/ProductImageFields";
+import ProductTags from "@/components/ProductTags";
+import { estadoProduto, SOLD_OUT } from "@/lib/products";
 import { emptyPhotos, photosReady, saveProductPhotos } from "@/lib/productImage";
 
 type Tamanho = {
   tamanho: string;
   quantidade: string;
 };
-
-const TAGS_DISPONIVEIS = [
-  { value: "ready_to_ship", label: "Ready to Ship" },
-  { value: "new", label: "Novo" },
-  { value: "last_unit", label: "Última unidade" },
-  { value: "promotion", label: "Promoção" },
-];
 
 export default function NovoProdutoPage() {
   const [nome, setNome] = useState("");
@@ -34,6 +30,7 @@ export default function NovoProdutoPage() {
   ]);
 
   const [guardando, setGuardando] = useState(false);
+  const quantidadePadrao = tags.includes(SOLD_OUT) ? 0 : 1;
 
   function adicionarTamanho() {
     setTamanhos([
@@ -97,18 +94,6 @@ export default function NovoProdutoPage() {
     setTamanhos(novosTamanhos);
   }
 
-  function alterarTag(tag: string) {
-    setTags((tagsAtuais) => {
-      if (tagsAtuais.includes(tag)) {
-        return tagsAtuais.filter(
-          (tagAtual) => tagAtual !== tag
-        );
-      }
-
-      return [...tagsAtuais, tag];
-    });
-  }
-
   async function guardarProduto() {
     if (guardando) return;
 
@@ -133,21 +118,23 @@ export default function NovoProdutoPage() {
       return;
     }
 
-    for (const item of tamanhos) {
-      
+    const tamanhosValidos = tamanhos
+      .filter((item) => item.tamanho.trim() !== "")
+      .map((item, index) => ({
+        size: item.tamanho.trim(),
+        quantity: item.quantidade.trim() === "" ? quantidadePadrao : Number(item.quantidade),
+        sort_order: index,
+      }));
 
-      if (
-        item.quantidade !== "" &&
-        Number(item.quantidade) < 0
-      ) {
-        alert(
-          "A quantidade não pode ser negativa."
-        );
+    for (const item of tamanhosValidos) {
+      if (!Number.isInteger(item.quantity) || item.quantity < 0) {
+        alert(`A quantidade do tamanho ${item.size} não é válida.`);
         return;
       }
     }
 
     setGuardando(true);
+    let criado = false;
 
     try {
       const imagemFinal = await saveProductPhotos(imagens);
@@ -182,35 +169,19 @@ export default function NovoProdutoPage() {
           }`
         );
 
-        setGuardando(false);
         return;
       }
+      criado = true;
 
       // =========================
       // TAMANHOS
       // =========================
 
-      const tamanhosParaGuardar =
-        tamanhos
-          .filter(
-            (item) =>
-              item.tamanho.trim() !== ""
-          )
-          .map((item, index) => ({
-            product_id: data.id,
-            size: item.tamanho.trim(),
-            quantity:
-  item.quantidade.trim() === ""
-    ? 1
-    : Number(item.quantidade),
-            sort_order: index,
-          }));
-
-      if (tamanhosParaGuardar.length > 0) {
+      if (tamanhosValidos.length > 0) {
         const { error: tamanhosError } =
           await supabase
             .from("product_sizes")
-            .insert(tamanhosParaGuardar);
+            .insert(tamanhosValidos.map((item) => ({ ...item, product_id: data.id })));
 
         if (tamanhosError) {
           console.error(tamanhosError);
@@ -219,15 +190,9 @@ export default function NovoProdutoPage() {
             `Produto criado, mas ocorreu um erro nos tamanhos: ${tamanhosError.message}`
           );
 
-          setGuardando(false);
           return;
         }
       }
-
-      await recordCatalogUpdate();
-      alert("Produto criado com sucesso!");
-
-      window.location.href = "/inventory/admin/";
     } catch (erro) {
       console.error(erro);
 
@@ -235,21 +200,26 @@ export default function NovoProdutoPage() {
         erro instanceof Error ? erro.message : "Ocorreu um erro inesperado ao criar o produto."
       );
 
+      return;
+    } finally {
+      if (criado) await recordCatalogUpdate();
       setGuardando(false);
     }
+
+    alert("Produto criado com sucesso!");
+    const comStock = tamanhosValidos.some((item) => item.quantity > 0);
+    window.location.href = adminUrl(estadoProduto(tags, comStock));
   }
 
   return (
     <main className="min-h-screen bg-gray-100">
-      <div className="max-w-4xl mx-auto px-6 py-10">
+      <div className="mx-auto max-w-4xl px-4 py-6 sm:px-6 sm:py-10">
 
         {/* TOPO */}
 
         <button
           type="button"
-          onClick={() =>
-            (window.location.href = "/inventory/admin/")
-          }
+          onClick={voltarAoPainel}
           className="text-sm text-gray-500 hover:text-black mb-6"
         >
           ← Voltar ao painel
@@ -265,7 +235,7 @@ export default function NovoProdutoPage() {
 
         {/* FORMULÁRIO */}
 
-        <div className="bg-white border border-gray-200 rounded-2xl p-6 mt-8">
+        <div className="mt-8 rounded-2xl border border-gray-200 bg-white p-4 sm:p-6">
 
           <ProductImageFields
             value={imagens}
@@ -381,46 +351,7 @@ export default function NovoProdutoPage() {
             </select>
           </div>
 
-          {/* TAGS */}
-
-          <div className="mb-7">
-            <label className="block text-sm font-semibold mb-1">
-              Tags
-            </label>
-
-            <p className="text-sm text-gray-500 mb-3">
-              Podes selecionar várias.
-            </p>
-
-            <div className="flex flex-wrap gap-2">
-              {TAGS_DISPONIVEIS.map(
-                (tag) => {
-                  const selecionada =
-                    tags.includes(tag.value);
-
-                  return (
-                    <button
-                      key={tag.value}
-                      type="button"
-                      onClick={() =>
-                        alterarTag(tag.value)
-                      }
-                      className={
-                        selecionada
-                          ? "bg-black text-white border border-black px-4 py-2 rounded-full text-sm"
-                          : "bg-white text-gray-700 border border-gray-200 px-4 py-2 rounded-full text-sm hover:border-gray-400"
-                      }
-                    >
-                      {selecionada
-                        ? "✓ "
-                        : ""}
-                      {tag.label}
-                    </button>
-                  );
-                }
-              )}
-            </div>
-          </div>
+          <ProductTags tags={tags} onChange={setTags} disabled={guardando} />
 
           {/* OBSERVAÇÕES */}
 
@@ -451,7 +382,7 @@ export default function NovoProdutoPage() {
 
           <div className="border-t border-gray-200 pt-6">
 
-            <div className="flex items-center justify-between mb-4">
+            <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
               <div>
                 <h2 className="text-xl font-bold">
                   Tamanhos e stock
@@ -507,14 +438,14 @@ export default function NovoProdutoPage() {
 
                       <div>
                         <label className="block text-xs text-gray-500 mb-1">
-  Quantidade (opcional)
-</label>
+                          Quantidade (opcional)
+                        </label>
 
                         <input
                           type="number"
                           min="0"
                           step="1"
-                          placeholder="1 por defeito"
+                          placeholder={quantidadePadrao === 0 ? "0 (sem stock)" : "1 por defeito"}
                           value={
                             item.quantidade
                           }
@@ -531,7 +462,7 @@ export default function NovoProdutoPage() {
 
                     </div>
 
-                    <div className="flex gap-2 mt-3">
+                    <div className="mt-3 flex flex-wrap gap-2">
 
                       <button
                         type="button"

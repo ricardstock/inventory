@@ -2,10 +2,12 @@
 
 import { useEffect, useState } from "react";
 import { supabase } from "@/lib/supabase";
+import { adminUrl, voltarAoPainel } from "@/lib/adminNavigation";
 import { recordCatalogUpdate } from "@/lib/catalogUpdate";
 import ProductImageFields from "@/components/ProductImageFields";
+import ProductTags from "@/components/ProductTags";
 import { emptyPhotos, photosReady, saveProductPhotos } from "@/lib/productImage";
-import type { ProductSize } from "@/lib/products";
+import { estadoProduto, SOLD_OUT, type ProductSize } from "@/lib/products";
 
 type Tamanho = {
   id: number | null;
@@ -14,27 +16,13 @@ type Tamanho = {
   sort_order: number;
 };
 
-function quantidadeGuardada(tamanho: Tamanho) {
-  if (String(tamanho.quantity).trim() === "") {
-    return tamanho.id === null ? 1 : 0;
-  }
-  return Number(tamanho.quantity);
-}
-
-const TAGS_DISPONIVEIS = [
-  { value: "ready_to_ship", label: "Ready to Ship" },
-  { value: "new", label: "Novo" },
-  { value: "last_unit", label: "Última unidade" },
-  { value: "promotion", label: "Promoção" },
-];
-
 export default function EditarProdutoPage() {
   const [id, setId] = useState<number | null>(null);
 
   const [nome, setNome] = useState("");
   const [sku, setSku] = useState("");
   const [preco, setPreco] = useState("");
-const [precoRetail, setPrecoRetail] = useState("");
+  const [precoRetail, setPrecoRetail] = useState("");
   const [categoria, setCategoria] = useState("sneakers");
   const [tags, setTags] = useState<string[]>([]);
   const [observacoes, setObservacoes] = useState("");
@@ -47,6 +35,17 @@ const [precoRetail, setPrecoRetail] = useState("");
 
   const [carregando, setCarregando] = useState(true);
   const [guardando, setGuardando] = useState(false);
+  const esgotado = tags.includes(SOLD_OUT);
+
+  function quantidadeGuardada(tamanho: Tamanho) {
+    if (String(tamanho.quantity).trim() === "") {
+      return tamanho.id === null && !esgotado ? 1 : 0;
+    }
+    return Number(tamanho.quantity);
+  }
+
+  const comStock = tamanhos.some((item) => quantidadeGuardada(item) > 0);
+  const estado = estadoProduto(tags, comStock);
 
   // ==========================================
   // CARREGAR PRODUTO
@@ -61,7 +60,7 @@ const [precoRetail, setPrecoRetail] = useState("");
 
     if (!idUrl || Number.isNaN(idUrl)) {
       alert("ID do produto inválido.");
-window.location.href = "/inventory/admin";
+      voltarAoPainel();
       return;
     }
 
@@ -95,7 +94,7 @@ window.location.href = "/inventory/admin";
         );
 
         alert("Erro ao carregar o produto.");
-        window.location.href = "/inventory/admin";
+        voltarAoPainel();
         return;
       }
 
@@ -151,23 +150,6 @@ window.location.href = "/inventory/admin";
 
     carregarProduto();
   }, []);
-
-  // ==========================================
-  // TAGS
-  // ==========================================
-
-  function alterarTag(tag: string) {
-    setTags((tagsAtuais) => {
-      if (tagsAtuais.includes(tag)) {
-        return tagsAtuais.filter(
-          (tagAtual) =>
-            tagAtual !== tag
-        );
-      }
-
-      return [...tagsAtuais, tag];
-    });
-  }
 
   // ==========================================
   // TAMANHOS
@@ -339,6 +321,7 @@ if (quantidadeTexto !== "") {
     }
 
     setGuardando(true);
+    let alterado = false;
 
     try {
       // ======================================
@@ -398,9 +381,9 @@ image_url,
           }`
         );
 
-        setGuardando(false);
         return;
       }
+      alterado = true;
 
       // ======================================
       // 3. IDS ATUAIS
@@ -456,7 +439,6 @@ image_url,
             `Erro ao eliminar tamanhos: ${erroEliminar.message}`
           );
 
-          setGuardando(false);
           return;
         }
       }
@@ -511,7 +493,6 @@ image_url,
             `Erro ao atualizar o tamanho ${tamanho.size}: ${error.message}`
           );
 
-          setGuardando(false);
           return;
         }
       }
@@ -569,20 +550,9 @@ image_url,
             `Erro ao adicionar tamanhos: ${erroInserir.message}`
           );
 
-          setGuardando(false);
           return;
         }
       }
-
-      // ======================================
-      // SUCESSO
-      // ======================================
-
-      await recordCatalogUpdate();
-      alert("Produto atualizado com sucesso!");
-
-      window.location.href =
-        "/inventory/admin/";
 
     } catch (erro) {
       console.error(
@@ -594,8 +564,15 @@ image_url,
         erro instanceof Error ? erro.message : "Ocorreu um erro inesperado ao guardar."
       );
 
+      return;
+    } finally {
+      // O produto já pode ter sido alterado mesmo que um tamanho falhe.
+      if (alterado) await recordCatalogUpdate();
       setGuardando(false);
     }
+
+    alert("Produto atualizado com sucesso!");
+    window.location.href = adminUrl(estado);
   }
 
   // ==========================================
@@ -621,14 +598,11 @@ image_url,
   return (
     <main className="min-h-screen bg-gray-100">
 
-      <div className="max-w-4xl mx-auto px-6 py-10">
+      <div className="mx-auto max-w-4xl px-4 py-6 sm:px-6 sm:py-10">
 
         <button
           type="button"
-          onClick={() =>
-            (window.location.href =
-              "/inventory/admin/")
-          }
+          onClick={voltarAoPainel}
           className="text-sm text-gray-500 hover:text-black mb-6"
         >
           ← Voltar ao painel
@@ -642,7 +616,7 @@ image_url,
           Altera os dados do produto.
         </p>
 
-        <div className="bg-white border border-gray-200 rounded-2xl p-6 mt-8">
+        <div className="mt-8 rounded-2xl border border-gray-200 bg-white p-4 sm:p-6">
 
           <ProductImageFields
             currentUrl={imagemUrl}
@@ -764,56 +738,7 @@ image_url,
 
           </div>
 
-          {/* TAGS */}
-
-          <div className="mb-7">
-
-            <label className="block text-sm font-semibold mb-1">
-              Tags
-            </label>
-
-            <p className="text-sm text-gray-500 mb-3">
-              Seleciona todas as etiquetas
-              que se aplicam ao produto.
-            </p>
-
-            <div className="flex flex-wrap gap-2">
-
-              {TAGS_DISPONIVEIS.map(
-                (tag) => {
-
-                  const selecionada =
-                    tags.includes(
-                      tag.value
-                    );
-
-                  return (
-                    <button
-                      key={tag.value}
-                      type="button"
-                      onClick={() =>
-                        alterarTag(
-                          tag.value
-                        )
-                      }
-                      className={
-                        selecionada
-                          ? "bg-black text-white border border-black px-4 py-2 rounded-full text-sm"
-                          : "bg-white text-gray-700 border border-gray-200 px-4 py-2 rounded-full text-sm hover:border-gray-400"
-                      }
-                    >
-                      {selecionada
-                        ? "✓ "
-                        : ""}
-                      {tag.label}
-                    </button>
-                  );
-                }
-              )}
-
-            </div>
-
-          </div>
+          <ProductTags tags={tags} onChange={setTags} disabled={guardando} />
 
           {/* OBSERVAÇÕES */}
 
@@ -841,7 +766,7 @@ image_url,
 
           <div className="border-t border-gray-200 pt-6">
 
-            <div className="flex items-center justify-between gap-4 mb-5">
+            <div className="mb-5 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
 
               <div>
 
@@ -850,7 +775,7 @@ image_url,
                 </h2>
 
                 <p className="text-sm text-gray-500 mt-1">
-                  {tamanhos.length} tamanho(s)
+                  {tamanhos.length} {tamanhos.length === 1 ? "tamanho" : "tamanhos"}
                 </p>
 
               </div>
@@ -867,26 +792,39 @@ image_url,
 
             </div>
 
-            <div className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-xl bg-gray-50 p-4 text-sm">
-              {tamanhos.some((tamanho) => quantidadeGuardada(tamanho) > 0) ? (
+            <div className="mb-5 flex flex-col gap-3 rounded-xl bg-gray-50 p-4 text-sm sm:flex-row sm:items-center sm:justify-between">
+              {esgotado ? (
+                <p className="text-rose-800" role="status">
+                  Visível como esgotado. Retira a etiqueta para mostrar os tamanhos disponíveis.
+                </p>
+              ) : comStock ? (
+                <p className="text-gray-600">
+                  Só os tamanhos com stock aparecem no catálogo.
+                </p>
+              ) : (
                 <>
-                  <p className="text-gray-600">
-                    Só os tamanhos com stock aparecem no catálogo.
+                  <p className="text-amber-800" role="status">
+                    Ao guardar sem stock, o produto fica oculto no catálogo.
                   </p>
                   <button
                     type="button"
-                    onClick={removerStock}
+                    onClick={() => setTags([...tags, SOLD_OUT])}
                     disabled={guardando}
-                    className="rounded-lg border border-gray-200 bg-white px-3 py-2 font-medium hover:border-gray-400"
+                    className="shrink-0 rounded-lg border border-rose-200 bg-white px-3 py-2 font-medium text-rose-800 hover:border-rose-500"
                   >
-                    Remover stock
+                    Mostrar como esgotado
                   </button>
                 </>
-              ) : (
-                <p className="text-amber-800" role="status">
-                  Ao guardar sem stock, o produto fica oculto no catálogo.
-                  Para voltar a mostrá-lo, repõe o stock de pelo menos um tamanho.
-                </p>
+              )}
+              {comStock && (
+                <button
+                  type="button"
+                  onClick={removerStock}
+                  disabled={guardando}
+                  className="shrink-0 rounded-lg border border-gray-200 bg-white px-3 py-2 font-medium hover:border-gray-400"
+                >
+                  Remover stock
+                </button>
               )}
             </div>
 
@@ -933,18 +871,16 @@ image_url,
 
                       <div>
 
-  <label className="block text-xs text-gray-500 mb-1">
-    Quantidade (opcional)
-  </label>
+                        <label className="mb-1 block text-xs text-gray-500">
+                          Quantidade (opcional)
+                        </label>
 
-  <input
-    type="number"
-    min="0"
-    step="1"
-    placeholder={tamanho.id === null ? "1 por defeito" : "0 (sem stock)"}
-    value={
-      tamanho.quantity
-    }
+                        <input
+                          type="number"
+                          min="0"
+                          step="1"
+                          placeholder={tamanho.id === null && !esgotado ? "1 por defeito" : "0 (sem stock)"}
+                          value={tamanho.quantity}
                           onChange={(e) =>
                             alterarTamanho(
                               index,
@@ -960,7 +896,7 @@ image_url,
 
                     </div>
 
-                    <div className="flex gap-2 mt-3">
+                    <div className="mt-3 flex flex-wrap gap-2">
 
                       <button
                         type="button"

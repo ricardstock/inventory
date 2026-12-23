@@ -1,12 +1,14 @@
 "use client";
 
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
-import { readCatalogUpdate } from "@/lib/catalogUpdate";
+import { catalogUpdateKey, readCatalogUpdate } from "@/lib/catalogUpdate";
 import { readProductPhotos } from "@/lib/productImage";
-import { loadAvailableProducts, stockTotal, type Product } from "@/lib/products";
+import { loadCatalogProducts, SOLD_OUT, stockTotal, tagDeStock, USED, type Product } from "@/lib/products";
+import UsedBadge from "@/components/UsedBadge";
 import LanguageSwitcher from "@/components/LanguageSwitcher";
 import ProductPhoto from "@/components/ProductPhoto";
 import { translations, Language } from "@/lib/translations";
+import { useCatalogVisits } from "@/lib/useCatalogVisits";
 
 const catalogWidth = "mx-auto w-full max-w-[88rem] px-4 sm:px-6 lg:px-8 xl:px-10";
 
@@ -19,21 +21,6 @@ function getLanguage(): Language {
   return localStorage.getItem("language") === "pt" ? "pt" : "en";
 }
 
-const TAG_LABELS = {
-  en: {
-    ready_to_ship: "Ready to Ship",
-    new: "New",
-    last_unit: "Last Unit",
-    promotion: "Promotion",
-  },
-  pt: {
-    ready_to_ship: "Pronto para envio",
-    new: "Novo",
-    last_unit: "Última unidade",
-    promotion: "Promoção",
-  },
-};
-
 export default function Home() {
   const [produtos, setProdutos] = useState<Product[]>([]);
   const [pesquisa, setPesquisa] = useState("");
@@ -41,6 +28,8 @@ export default function Home() {
   const [ordenacao, setOrdenacao] = useState("recentes");
   const [ultimaAtualizacao, setUltimaAtualizacao] = useState(0);
   const [carregando, setCarregando] = useState(true);
+  const [analytics, setAnalytics] = useState(false);
+  const visits = useCatalogVisits(analytics);
   const language = useSyncExternalStore<Language>(subscribeLanguage, getLanguage, () => "en");
   const t = translations[language];
 
@@ -50,38 +39,58 @@ export default function Home() {
 
   useEffect(() => {
     let pedido: AbortController | undefined;
+    let ultimaEdicao = 0;
+    const publicacao = Date.parse(process.env.NEXT_PUBLIC_SITE_BUILT_AT!) || 0;
 
-    async function carregarProdutos() {
+    async function carregarProdutos(apenasAlteracoes = false) {
+      if (apenasAlteracoes && (document.hidden || pedido)) return;
       pedido?.abort();
       pedido = new AbortController();
       const { signal } = pedido;
 
-      const publicacao = Date.parse(process.env.NEXT_PUBLIC_SITE_BUILT_AT!) || 0;
-      readCatalogUpdate(signal).then((edicao) => {
-        if (signal.aborted) return;
-        setUltimaAtualizacao((anterior) => Math.max(anterior, publicacao, edicao ?? 0));
-      });
-
       try {
-        const artigos = await loadAvailableProducts(signal);
+        const registo = readCatalogUpdate(signal).then(({ timestamp, analytics }) => {
+          if (!signal.aborted) setAnalytics(analytics);
+          return timestamp;
+        });
+        // Sem um registo ainda disponível, procurar também novas criações.
+        if (apenasAlteracoes && ultimaEdicao > 0 && (await registo) <= ultimaEdicao) return;
+        if (signal.aborted) return;
+
+        const artigos = await loadCatalogProducts(signal);
         if (signal.aborted) return;
 
         setProdutos(artigos);
+        setCarregando(false);
         const artigoMaisNovo = Date.parse(artigos[0]?.created_at) || 0;
         setUltimaAtualizacao((anterior) => Math.max(anterior, publicacao, artigoMaisNovo));
+        const edicao = await registo;
+        if (signal.aborted) return;
+        ultimaEdicao = Math.max(ultimaEdicao, edicao);
+        setUltimaAtualizacao((anterior) => Math.max(anterior, edicao));
       } catch (error) {
         if (signal.aborted) return;
+        setCarregando(false);
         console.error("Erro ao carregar produtos:", error);
       } finally {
-        if (!signal.aborted) setCarregando(false);
+        if (!signal.aborted) pedido = undefined;
       }
     }
 
-    carregarProdutos();
-    window.addEventListener("focus", carregarProdutos);
+    const atualizar = () => carregarProdutos();
+    function aoGuardar(event: StorageEvent) {
+      if (event.key === catalogUpdateKey) atualizar();
+    }
+
+    atualizar();
+    const intervalo = window.setInterval(() => carregarProdutos(true), 30_000);
+    window.addEventListener("focus", atualizar);
+    window.addEventListener("storage", aoGuardar);
     return () => {
       pedido?.abort();
-      window.removeEventListener("focus", carregarProdutos);
+      window.clearInterval(intervalo);
+      window.removeEventListener("focus", atualizar);
+      window.removeEventListener("storage", aoGuardar);
     };
   }, []);
 
@@ -113,13 +122,12 @@ export default function Home() {
   // TAG
   // =========================
 
-  function nomeTag(tag: string) {
-    return (
-      TAG_LABELS[language][
-        tag as keyof typeof TAG_LABELS.en
-      ] || tag
-    );
-  }
+  const nomesTags: Record<string, string> = {
+    ready_to_ship: t.readyToShip,
+    new: t.new,
+    last_unit: t.lastUnit,
+    promotion: t.promotion,
+  };
 
   // =========================
   // CATEGORIA
@@ -173,6 +181,7 @@ export default function Home() {
           <div className="flex items-center gap-2 sm:gap-3">
             <a
               href="https://wa.me/351934329305"
+              onClick={() => visits.record(null, true)}
               target="_blank"
               rel="noopener noreferrer"
               aria-label="WhatsApp"
@@ -292,7 +301,7 @@ export default function Home() {
                   <circle cx="12" cy="12" r="9" />
                   <path d="M12 7v5l3 2" />
                 </svg>
-                <span className="max-[420px]:sr-only">{t.lastUpdated}</span>
+                <span>{t.lastUpdated}</span>
                 <time
                   dateTime={dataAtualizacao.toISOString()}
                   title={t.lisbonTime}
@@ -301,7 +310,7 @@ export default function Home() {
                   {dataAtualizacao.toLocaleString(language === "pt" ? "pt-PT" : "en-GB", {
                     timeZone: "Europe/Lisbon",
                     dateStyle: "medium",
-                    timeStyle: "short",
+                    timeStyle: "medium",
                   })}
                 </time>
               </p>
@@ -318,10 +327,14 @@ export default function Home() {
         ) : (
           <section className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3 xl:gap-6">
             {produtosFiltrados.map((produto, index) => {
-              const stock = stockTotal(produto);
+              const esgotado = produto.tags?.includes(SOLD_OUT) ?? false;
+              const usado = produto.tags?.includes(USED);
+              const tags = (produto.tags ?? []).filter(
+                (tag) => tag !== SOLD_OUT && tag !== USED && !(usado && tag === "new") && !(esgotado && tagDeStock(tag))
+              );
               const photos = readProductPhotos(produto.image_url);
               const category = categorias.find(({ id }) => id === produto.category)?.nome;
-              const tamanhos = [...(produto.product_sizes ?? [])].sort(
+              const tamanhos = esgotado ? [] : [...(produto.product_sizes ?? [])].sort(
                 (a, b) => a.sort_order - b.sort_order
               );
 
@@ -337,6 +350,8 @@ export default function Home() {
                     name={produto.name}
                     eager={index < 3}
                     language={language}
+                    soldOut={esgotado}
+                    onEnlarge={() => visits.record(produto.id)}
                   />
 
                   <div className="px-4 pt-4 xl:px-5 xl:pt-5">
@@ -355,14 +370,15 @@ export default function Home() {
                       {produto.name}
                     </h2>
 
-                    {produto.tags && produto.tags.length > 0 && (
+                    {(usado || tags.length > 0) && (
                       <div className="mt-3.5 flex flex-wrap gap-2">
-                        {produto.tags.map((tag) => (
+                        {usado && <UsedBadge language={language} />}
+                        {tags.map((tag) => (
                           <span
                             key={tag}
                             className="rounded-full bg-zinc-100 px-3 py-1.5 text-[10px] font-semibold tracking-wide uppercase"
                           >
-                            {nomeTag(tag)}
+                            {nomesTags[tag] ?? tag}
                           </span>
                         ))}
                       </div>
@@ -409,10 +425,12 @@ export default function Home() {
                           </del>
                         )}
                       </div>
-                      <span className="flex items-center gap-1.5 rounded-full bg-green-50 px-3 py-1.5 text-xs font-medium whitespace-nowrap text-green-800">
-                        <span aria-hidden="true" className="size-1.5 rounded-full bg-green-600" />
-                        {stock} {t.inStock}
-                      </span>
+                      {!esgotado && (
+                        <span className="flex items-center gap-1.5 rounded-full bg-green-50 px-3 py-1.5 text-xs font-medium whitespace-nowrap text-green-800">
+                          <span aria-hidden="true" className="size-1.5 rounded-full bg-green-600" />
+                          {stockTotal(produto)} {t.inStock}
+                        </span>
+                      )}
                     </footer>
                   </div>
                 </article>
@@ -420,7 +438,23 @@ export default function Home() {
             })}
           </section>
         )}
+        {visits.active && (
+          <div className="mt-8 text-center">
+            <button type="button" className="text-xs! text-zinc-600 underline underline-offset-4" onClick={visits.edit}>
+              {t.statistics}
+            </button>
+          </div>
+        )}
       </div>
+      {visits.ask && (
+        <aside aria-label={t.statistics} className="fixed inset-x-3 bottom-3 z-40 mx-auto max-w-2xl rounded-2xl border border-zinc-200 bg-white p-4 shadow-xl sm:flex sm:items-center sm:gap-5">
+          <p className="text-sm leading-5 text-zinc-700">{t.consent}</p>
+          <div className="mt-3 flex shrink-0 gap-2 sm:mt-0">
+            <button type="button" onClick={() => visits.choose(false)} className="flex-1 rounded-xl border border-zinc-300 px-4 py-2 text-sm! font-medium!">{t.decline}</button>
+            <button type="button" onClick={() => visits.choose(true)} className="flex-1 rounded-xl bg-black px-4 py-2 text-sm! font-medium! text-white">{t.accept}</button>
+          </div>
+        </aside>
+      )}
     </main>
   );
 }

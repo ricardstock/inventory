@@ -8,6 +8,8 @@ type ProductPhotoProps = {
   name: string;
   eager: boolean;
   language: Language;
+  soldOut: boolean;
+  onEnlarge: () => void;
 };
 
 function preventDefault(event: SyntheticEvent) {
@@ -20,7 +22,7 @@ const photoHandlers = {
   onCopy: preventDefault,
 };
 
-export default function ProductPhoto({ src, secondarySrc, name, eager, language }: ProductPhotoProps) {
+export default function ProductPhoto({ src, secondarySrc, name, eager, language, soldOut, onEnlarge }: ProductPhotoProps) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [active, setActive] = useState(0);
   const [open, setOpen] = useState(false);
@@ -123,6 +125,7 @@ export default function ProductPhoto({ src, secondarySrc, name, eager, language 
           onClick={() => {
             setOpen(true);
             dialog.current?.showModal();
+            onEnlarge();
           }}
           ref={multiple ? swipeRef : undefined}
           className="group relative block h-full w-full cursor-zoom-in p-[4%] focus-visible:outline-offset-[-3px] disabled:cursor-default"
@@ -137,6 +140,15 @@ export default function ProductPhoto({ src, secondarySrc, name, eager, language 
             </svg>
           </span>
         </button>
+        {soldOut && (
+          <span className="pointer-events-none absolute top-3 left-3 inline-flex items-center gap-1.5 rounded-full bg-rose-700 px-3 py-2 text-[11px] font-bold tracking-wider text-white uppercase shadow-sm">
+            <svg aria-hidden="true" viewBox="0 0 16 16" className="size-3.5" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round">
+              <circle cx="8" cy="8" r="6.5" />
+              <path d="M5.5 8h5" />
+            </svg>
+            {t.soldOut}
+          </span>
+        )}
         {multiple && (
           <>
             {arrow(1 - active)}

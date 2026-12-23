@@ -2,17 +2,20 @@
 
 import { supabase } from "@/lib/supabase";
 import { recordCatalogUpdate } from "@/lib/catalogUpdate";
-import { stockTotal, type Product } from "@/lib/products";
-import { readProductPhotos } from "@/lib/productImage";
-import { useEffect, useState } from "react";
+import { loadAdminProducts, type Product } from "@/lib/products";
+import AdminInventory from "@/components/AdminInventory";
+import AdminStatistics from "@/components/AdminStatistics";
+import { Suspense, useEffect, useState } from "react";
 
 export default function AdminPage() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [loggedIn, setLoggedIn] = useState(false);
-  const [produtos, setProdutos] = useState<Product[]>([]);
+  const [produtos, setProdutos] = useState<Product[] | null>(null);
+  const [erroProdutos, setErroProdutos] = useState(false);
   const [carregando, setCarregando] = useState(true);
   const [aEliminar, setAEliminar] = useState<number | null>(null);
+  const [estatisticas, setEstatisticas] = useState(false);
 
   // ==========================================
   // VERIFICAR SESSÃO
@@ -55,39 +58,20 @@ export default function AdminPage() {
   useEffect(() => {
     if (!loggedIn) return;
 
-    async function carregarProdutos() {
-      const { data, error } = await supabase
-        .from("products")
-        .select(`
-          *,
-          product_sizes (
-            id,
-            size,
-            quantity,
-            sort_order
-          )
-        `)
-        .order("created_at", {
-          ascending: false,
-        });
+    const pedido = new AbortController();
+    loadAdminProducts(pedido.signal)
+      .then((data) => {
+        if (pedido.signal.aborted) return;
+        setProdutos(data);
+        setErroProdutos(false);
+      })
+      .catch((error) => {
+        if (pedido.signal.aborted) return;
+        console.error("Erro ao carregar produtos:", error);
+        setErroProdutos(true);
+      });
 
-      if (error) {
-        console.error(
-          "Erro ao carregar produtos:",
-          error
-        );
-
-        alert(
-          `Erro ao carregar produtos: ${error.message}`
-        );
-
-        return;
-      }
-
-      setProdutos(data || []);
-    }
-
-    carregarProdutos();
+    return () => pedido.abort();
   }, [loggedIn]);
 
   // ==========================================
@@ -132,7 +116,9 @@ export default function AdminPage() {
     }
 
     setLoggedIn(false);
-    setProdutos([]);
+    setEstatisticas(false);
+    setProdutos(null);
+    setErroProdutos(false);
   }
 
   // ==========================================
@@ -145,12 +131,13 @@ export default function AdminPage() {
     if (aEliminar !== null) return;
 
     const confirmar = window.confirm(
-      "Eliminar este produto e todos os tamanhos definitivamente?\n\nPara apenas ocultar o produto, cancela e usa «Remover stock» em «Editar»."
+      "Eliminar este produto e todos os tamanhos definitivamente?\n\nPara o manter no catálogo, escolhe «Esgotado» em «Editar». Para o ocultar, remove o stock e desmarca «Esgotado»."
     );
 
     if (!confirmar) return;
 
     setAEliminar(produtoId);
+    let alterado = false;
 
     try {
       // ======================================
@@ -159,9 +146,10 @@ export default function AdminPage() {
 
       const {
         error: erroTamanhos,
+        count: tamanhosEliminados,
       } = await supabase
         .from("product_sizes")
-        .delete()
+        .delete({ count: "exact" })
         .eq("product_id", produtoId);
 
       if (erroTamanhos) {
@@ -174,9 +162,9 @@ export default function AdminPage() {
           `Erro ao eliminar tamanhos: ${erroTamanhos.message}`
         );
 
-        setAEliminar(null);
         return;
       }
+      alterado = (tamanhosEliminados ?? 0) > 0;
 
       // ======================================
       // 2. ELIMINAR PRODUTO
@@ -199,24 +187,18 @@ export default function AdminPage() {
           `Erro ao eliminar produto: ${erroProduto.message}`
         );
 
-        setAEliminar(null);
         return;
       }
+      alterado = true;
 
       // ======================================
       // 3. ATUALIZAR PAINEL
       // ======================================
 
-      setProdutos(
-        (produtosAtuais) =>
-          produtosAtuais.filter(
-            (produto) =>
-              produto.id !== produtoId
-          )
+      setProdutos((atuais) =>
+        atuais?.filter((produto) => produto.id !== produtoId) ?? null
       );
 
-      await recordCatalogUpdate();
-      alert("Produto eliminado com sucesso!");
     } catch (erro) {
       console.error(
         "Erro inesperado:",
@@ -226,9 +208,13 @@ export default function AdminPage() {
       alert(
         "Ocorreu um erro inesperado ao eliminar o produto."
       );
+      return;
+    } finally {
+      if (alterado) await recordCatalogUpdate();
+      setAEliminar(null);
     }
 
-    setAEliminar(null);
+    alert("Produto eliminado com sucesso!");
   }
 
   // ==========================================
@@ -254,198 +240,62 @@ export default function AdminPage() {
   if (loggedIn) {
     return (
       <main className="min-h-screen bg-gray-100">
-        <div className="max-w-6xl mx-auto px-8 py-10">
-
-          {/* CABEÇALHO */}
-
-          <div className="flex items-start justify-between gap-4">
-
-            <div>
-              <h1 className="text-3xl font-bold">
-                Painel de Administração
-              </h1>
-
-              <p className="text-gray-500 mt-2">
-                Bem-vindo ao teu inventário.
-              </p>
-            </div>
-
+        <div className="mx-auto max-w-6xl px-4 py-6 sm:px-8 sm:py-10">
+          <header className="mb-6 flex items-center justify-between gap-3">
+            <h1 className="text-xl font-bold tracking-tight min-[375px]:text-2xl sm:text-3xl">
+              Painel de Administração
+            </h1>
             <button
               type="button"
               onClick={handleLogout}
-              className="border border-gray-200 bg-white px-4 py-2 rounded-xl text-sm hover:border-gray-400"
+              aria-label="Terminar sessão"
+              title="Terminar sessão"
+              className="flex h-11 shrink-0 items-center justify-center gap-2 rounded-xl border border-gray-200 bg-white px-3 hover:border-gray-400 sm:px-4"
             >
-              Terminar sessão
+              <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" className="size-5">
+                <path d="M10 4H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h5m5-13 5 5-5 5m5-5H9" />
+              </svg>
+              <span className="hidden text-sm sm:inline">Terminar sessão</span>
             </button>
+          </header>
 
+          <div className="mb-6 flex gap-6 border-b border-gray-200" role="group" aria-label="Secções do painel">
+            {["Inventário", "Estatísticas"].map((nome, index) => (
+              <button
+                type="button"
+                key={nome}
+                aria-pressed={estatisticas === (index === 1)}
+                onClick={() => setEstatisticas(index === 1)}
+                className="-mb-px flex items-center gap-2 border-b-2 border-transparent pb-3 text-sm! font-semibold! text-gray-500 hover:text-black aria-pressed:border-black aria-pressed:text-black"
+              >
+                <svg aria-hidden="true" className="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round" strokeLinecap="round">
+                  <path d={index === 0 ? "M3 7l9-5 9 5v10l-9 5-9-5zM3 7l9 5 9-5m-9 5v10" : "M3 3v18h18M8 16v-5m5 5V5m5 11V8"} />
+                </svg>
+                {nome}
+              </button>
+            ))}
           </div>
-
-          {/* ADICIONAR PRODUTO */}
-
-          <button
-            type="button"
-            onClick={() =>
-  (window.location.href =
-    "/inventory/admin/novo-produto/")
-}
-            className="mt-7 bg-black text-white px-5 py-3 rounded-xl font-medium"
-          >
-            + Adicionar produto
-          </button>
-
-          {/* PRODUTOS */}
-
-          <div className="mt-10">
-
-            <h2 className="text-xl font-bold">
-              Produtos ({produtos.length})
-            </h2>
-
-            <div className="mt-5 space-y-3">
-
-              {produtos.length === 0 ? (
-                <div className="bg-white border border-gray-200 rounded-xl p-8 text-center text-gray-500">
-                  Ainda não tens produtos.
-                </div>
-              ) : (
-                produtos.map((produto) => {
-
-                  const stock = stockTotal(produto);
-                  const photos = readProductPhotos(produto.image_url);
-
-                  return (
-                    <div
-                      key={produto.id}
-                      className="bg-white border border-gray-200 rounded-xl p-4"
-                    >
-
-                      <div className="flex flex-col sm:flex-row gap-4">
-
-                        {/* IMAGEM */}
-
-                        {photos.primary ? (
-                          <div className="relative w-24 h-24 bg-white border border-gray-100 rounded-xl flex items-center justify-center p-2 shrink-0">
-                            <img
-                              referrerPolicy="no-referrer"
-                              src={photos.primary}
-                              alt={
-                                produto.name
-                              }
-                              className="w-full h-full object-contain"
-                            />
-                            {photos.secondary && (
-                              <span className="absolute right-1 bottom-1 rounded-full bg-black/75 px-2 py-0.5 text-[10px] text-white">
-                                2 fotos
-                              </span>
-                            )}
-                          </div>
-                        ) : (
-                          <div className="w-24 h-24 bg-gray-100 rounded-xl flex items-center justify-center text-xs text-gray-400 shrink-0">
-                            Sem imagem
-                          </div>
-                        )}
-
-                        {/* INFORMAÇÃO */}
-
-                        <div className="flex-1">
-
-                          <p className="font-semibold">
-                            {produto.name}
-                          </p>
-
-                          <p className="text-sm text-gray-500 mt-1">
-                            SKU:{" "}
-                            {produto.sku}
-                          </p>
-
-                          <p className="text-sm font-medium mt-2">
-                            {Number(
-                              produto.price
-                            )
-                              .toFixed(2)
-                              .replace(
-                                ".",
-                                ","
-                              )}{" "}
-                            €
-                          </p>
-
-                          {stock > 0 ? (
-                            <p className="text-sm text-gray-500 mt-1">
-                              {stock} em stock
-                            </p>
-                          ) : (
-                            <p className="text-sm font-medium text-amber-800 mt-1">
-                              Sem stock · Oculto no catálogo
-                            </p>
-                          )}
-
-                          {/* CATEGORIA */}
-
-                          {produto.category && (
-                            <span className="inline-block mt-2 bg-gray-100 px-3 py-1 rounded-full text-xs">
-                              {produto.category ===
-                              "sneakers"
-                                ? "Sneakers"
-                                : produto.category ===
-                                  "vestuario"
-                                ? "Vestuário"
-                                : produto.category ===
-                                  "acessorios"
-                                ? "Acessórios"
-                                : produto.category}
-                            </span>
-                          )}
-
-                        </div>
-
-                        {/* BOTÕES */}
-
-                        <div className="flex sm:flex-col gap-2 justify-center">
-
-                          <button
-                            type="button"
-                            onClick={() =>
-  (window.location.href =
-    `/inventory/admin/editar-produto/?id=${produto.id}`)
-}
-                            className="bg-black text-white px-4 py-2 rounded-lg text-sm"
-                          >
-                            Editar
-                          </button>
-
-                          <button
-                            type="button"
-                            disabled={
-                              aEliminar ===
-                              produto.id
-                            }
-                            onClick={() =>
-                              eliminarProduto(
-                                produto.id
-                              )
-                            }
-                            className="bg-red-600 text-white px-4 py-2 rounded-lg text-sm disabled:opacity-50"
-                          >
-                            {aEliminar ===
-                            produto.id
-                              ? "A eliminar..."
-                              : "Eliminar"}
-                          </button>
-
-                        </div>
-
-                      </div>
-
-                    </div>
-                  );
-                })
-              )}
-
-            </div>
-
+          {estatisticas && <AdminStatistics />}
+          <div hidden={estatisticas}>
+          {erroProdutos ? (
+            <p role="alert" className="text-red-700">
+              Não foi possível carregar o inventário.{" "}
+              <button type="button" className="underline" onClick={() => window.location.reload()}>
+                Tentar novamente
+              </button>
+            </p>
+          ) : produtos === null ? (
+            <p role="status" className="text-gray-500">A carregar produtos…</p>
+          ) : (
+            <Suspense fallback={<p role="status">A carregar produtos…</p>}>
+              <AdminInventory
+                produtos={produtos}
+                aEliminar={aEliminar}
+                eliminarProduto={eliminarProduto}
+              />
+            </Suspense>
+          )}
           </div>
-
         </div>
       </main>
     );

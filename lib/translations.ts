@@ -13,6 +13,12 @@ export const translations = {
 
     from: "From",
     inStock: "in stock",
+    soldOut: "Sold out",
+    used: "Used",
+    statistics: "Visitor statistics",
+    consent: "Allow an ID stored in this browser to count visits, photo views and WhatsApp clicks? You can change this choice below.",
+    accept: "Allow",
+    decline: "Decline",
 
     sizes: "Sizes",
     enlargePhoto: "Enlarge photo",
@@ -65,6 +71,12 @@ export const translations = {
 
     from: "A partir de",
     inStock: "em stock",
+    soldOut: "Esgotado",
+    used: "Usado",
+    statistics: "Estatísticas de visitas",
+    consent: "Permites guardar um identificador neste navegador para contar visitas, ampliações de fotos e cliques no WhatsApp? Podes alterar a escolha no rodapé.",
+    accept: "Permitir",
+    decline: "Recusar",
 
     sizes: "Tamanhos",
     enlargePhoto: "Ampliar fotografia",
