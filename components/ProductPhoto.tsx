@@ -24,20 +24,46 @@ const photoHandlers = {
 
 export default function ProductPhoto({ src, secondarySrc, name, eager, language, soldOut, onEnlarge }: ProductPhotoProps) {
   const dialog = useRef<HTMLDialogElement>(null);
-  const [active, setActive] = useState(0);
+  const mousePreview = useRef(false);
+  const [requested, setRequested] = useState(0);
+  const [preloadPreview, setPreloadPreview] = useState(false);
+  const [secondaryReady, setSecondaryReady] = useState(false);
   const [open, setOpen] = useState(false);
   const [failed, setFailed] = useState<string[]>([]);
   const t = translations[language];
   const photos = (secondarySrc && secondarySrc !== src ? [src, secondarySrc] : [src])
     .filter((url) => !failed.includes(url));
   const multiple = photos.length > 1;
-  const current = photos[active] ?? photos[0];
+  const active = multiple && secondaryReady ? requested : 0;
+  const current = photos[active];
+  // Num ecrã só tátil, carregar a segunda imagem apenas quando a galeria for usada.
+  const frames = preloadPreview || open || requested === 1 || secondaryReady ? photos : photos.slice(0, 1);
+
+  // A pré-visualização abrange o cartão inteiro, incluindo nome, preço e etiquetas.
+  const hoverRef = useCallback((element: HTMLDivElement | null) => {
+    if (!element) return;
+    const card = element.closest("article") ?? element;
+    setPreloadPreview(window.matchMedia("(any-hover: hover)").matches);
+
+    function preview(event: PointerEvent) {
+      if (event.pointerType !== "mouse" || dialog.current?.open) return;
+      mousePreview.current = event.type === "pointerenter";
+      setRequested(mousePreview.current ? 1 : 0);
+    }
+
+    card.addEventListener("pointerenter", preview);
+    card.addEventListener("pointerleave", preview);
+    return () => {
+      card.removeEventListener("pointerenter", preview);
+      card.removeEventListener("pointerleave", preview);
+    };
+  }, []);
 
   function navigate(event: KeyboardEvent<HTMLElement>) {
     if (!multiple || event.altKey || event.ctrlKey || event.metaKey) return;
     if (event.key === "ArrowRight" || event.key === "ArrowLeft") {
       event.preventDefault();
-      setActive(event.key === "ArrowRight" ? 1 : 0);
+      setRequested(event.key === "ArrowRight" ? 1 : 0);
     }
   }
 
@@ -65,7 +91,7 @@ export default function ProductPhoto({ src, secondarySrc, name, eager, language,
       const dy = event.changedTouches[0].clientY - start.clientY;
       start = null;
       if (Math.abs(dx) >= 40 && Math.abs(dx) > 1.5 * Math.abs(dy)) {
-        setActive(dx < 0 ? 1 : 0);
+        setRequested(dx < 0 ? 1 : 0);
       }
     }, { passive: true, signal });
 
@@ -78,7 +104,7 @@ export default function ProductPhoto({ src, secondarySrc, name, eager, language,
         type="button"
         aria-label={index === 0 ? t.previousPhoto : t.nextPhoto}
         disabled={index === active}
-        onClick={() => setActive(index)}
+        onClick={() => setRequested(index)}
         className={`grid size-10 shrink-0 place-items-center rounded-full border border-black/5 bg-white/95 text-gray-800 shadow-sm transition hover:bg-black hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2 disabled:pointer-events-none disabled:opacity-30 ${enlarged ? "sm:mx-3 sm:size-12" : "absolute top-1/2 z-10 -translate-y-1/2"} ${index === 0 ? "left-2" : "right-2"}`}
       >
         <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
@@ -95,24 +121,30 @@ export default function ProductPhoto({ src, secondarySrc, name, eager, language,
       </svg>
       {t.photoUnavailable}
     </span>
-  ) : (
+  ) : frames.map((url, index) => (
     <Image
-      key={current}
-      src={current}
-      alt={multiple ? `${name} · ${t.photo} ${active + 1}` : name}
+      key={url}
+      src={url}
+      alt={multiple ? `${name} · ${t.photo} ${index + 1}` : name}
+      aria-hidden={index !== active}
       fill
       unoptimized
-      loading={eager ? "eager" : "lazy"}
+      loading={eager && index === 0 ? "eager" : "lazy"}
+      fetchPriority={index === 1 ? "low" : "auto"}
       referrerPolicy="no-referrer"
       draggable={false}
-      onError={() => setFailed((urls) => urls.includes(current) ? urls : [...urls, current])}
-      className="catalog-frame pointer-events-none object-contain"
+      onLoad={index === 1 ? () => setSecondaryReady(true) : undefined}
+      onError={() => setFailed((urls) => urls.includes(url) ? urls : [...urls, url])}
+      className={`pointer-events-none object-contain ${multiple
+        ? "motion-safe:transition-opacity motion-safe:duration-200 aria-hidden:opacity-0"
+        : "catalog-frame"}`}
     />
-  );
+  ));
 
   return (
     <>
       <div
+        ref={multiple ? hoverRef : undefined}
         className="catalog-photo relative isolate aspect-[6/5] max-h-96 w-full shrink-0 overflow-hidden bg-[#f8f8f8]"
         onKeyDown={navigate}
         {...photoHandlers}
@@ -123,6 +155,7 @@ export default function ProductPhoto({ src, secondarySrc, name, eager, language,
           aria-haspopup="dialog"
           disabled={!current}
           onClick={() => {
+            setRequested(active);
             setOpen(true);
             dialog.current?.showModal();
             onEnlarge();
@@ -166,7 +199,13 @@ export default function ProductPhoto({ src, secondarySrc, name, eager, language,
         ref={dialog}
         aria-label={name}
         onKeyDown={navigate}
-        onClose={() => setOpen(false)}
+        onClose={(event) => {
+          setOpen(false);
+          if (mousePreview.current && !event.currentTarget.closest("article")?.matches(":hover")) {
+            mousePreview.current = false;
+            setRequested(0);
+          }
+        }}
         onClick={(event) => {
           if (event.target === event.currentTarget) dialog.current?.close();
         }}
@@ -206,7 +245,7 @@ export default function ProductPhoto({ src, secondarySrc, name, eager, language,
                       key={url}
                       aria-label={`${t.photo} ${index + 1}`}
                       aria-pressed={active === index}
-                      onClick={() => setActive(index)}
+                      onClick={() => setRequested(index)}
                       className="relative size-16 overflow-hidden rounded-xl border border-gray-200 transition hover:border-gray-400 aria-pressed:border-black aria-pressed:ring-1 aria-pressed:ring-black sm:size-20"
                     >
                       <Image
